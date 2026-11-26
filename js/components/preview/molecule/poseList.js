@@ -467,6 +467,9 @@ export const PoseList = memo(
       }),
       [getCanonSiteTagPrefix, getConformerSiteTagPrefix]
     );
+    const toolbarSortOptions =
+      sortingConfig?.options || SORT_OPTIONS.map(value => ({ value, title: sortOptions[value].title }));
+    const toolbarSortTitle = toolbarSortOptions.find(option => option.value === sortOption)?.title || 'Sort by';
 
     const isActiveFilter = !!(filter || {}).active;
 
@@ -1474,7 +1477,7 @@ export const PoseList = memo(
             <Grid item className={classes.toolbarSelectItem}>
               <RichTooltip
                 path={sortOption ? 'sort.sortOption' : 'sort.sortBy'}
-                values={{ sortOption: sortOptions[sortOption].title }}
+                values={{ sortOption: toolbarSortTitle }}
               >
                 <Select
                   value={sortOption}
@@ -1484,11 +1487,17 @@ export const PoseList = memo(
                   }}
                   // fullWidth
                   size="small"
+                  inputProps={sortingConfig ? { 'aria-label': 'Sort designs by' } : undefined}
                   style={{ fontSize: 10, width: 75 }}
                 >
-                  {SORT_OPTIONS.map((option, index) => (
-                    <MenuItem key={`${index}-${option}`} value={option} style={{ fontSize: 12, padding: '3px 7px' }}>
-                      {sortOptions[option].title}
+                  {toolbarSortOptions.map(option => (
+                    <MenuItem
+                      key={option.value}
+                      value={option.value}
+                      disabled={option.disabled}
+                      style={{ fontSize: 12, padding: '3px 7px' }}
+                    >
+                      {option.title}
                     </MenuItem>
                   ))}
                 </Select>
@@ -1499,6 +1508,8 @@ export const PoseList = memo(
                 <Checkbox
                   id="hit-navigator-sorting-checkbox"
                   checked={ascending}
+                  disabled={sortingConfig?.columnSorting}
+                  inputProps={sortingConfig ? { 'aria-label': 'Ascending design order' } : undefined}
                   onChange={handleAscendingChecked}
                   size="small"
                   style={{ padding: 0 }}

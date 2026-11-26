@@ -1,4 +1,5 @@
 import ViewerAdapter from './ViewerAdapter';
+import { getReviewLigandFocus, readReviewLigandAtoms } from './reviewLigandGeometry';
 import ContactWorkerClient from './contacts/ContactWorkerClient';
 import { USE_NGL_STYLE_INTERACTIONS } from '../config/viewer';
 import { getAbsoluteMapContour, readCcp4MapMetadata, transformCcp4MapMesh } from './moorhenMapUtils';
@@ -49,6 +50,7 @@ import {
   getMoorhenRepresentationStyle,
   getMoorhenRepresentationTemplate,
   getMoorhenLigandFocus,
+  transformReviewLigandAtom,
   interpolateMoorhenQuaternion,
   nglSelectionToMoorhenCid,
   normaliseMoorhenColour,
@@ -1446,6 +1448,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   async centerOn(component, selection) {
+    this.reviewFocus?.abort();
     if (component?.type === 'map') {
       await component.centreOnMap();
       return;
@@ -1463,6 +1466,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   async centerOnObjects(components = []) {
+    this.reviewFocus?.abort();
     const molecules = [...new Set(components.filter(component => component?.type === 'molecule'))];
     if (!molecules.length) return false;
     if (molecules.length === 1) {
@@ -1478,7 +1482,24 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     return true;
   }
 
+  centerReviewLigands(ligands) {
+    const current = this.getRenderedOrientation();
+    const groups = ligands.map(({ name, sdf }) => {
+      const component = this.getObject(name);
+      if (component?.type !== 'molecule') throw new Error(`Missing displayed ligand ${name}.`);
+      return readReviewLigandAtoms(sdf).map(atom =>
+        transformReviewLigandAtom(atom, component.displayObjectsTransformation, current.origin)
+      );
+    });
+    const canvas = this.getRendererElement();
+    const focus = getReviewLigandFocus(groups, current.quat4, canvas?.width / canvas?.height);
+    ++this.nativeCameraSequence;
+    if (this.cameraAnimationGuard) this.cameraAnimationGuard.renderer.animating = false;
+    this.setOrientation(focus);
+  }
+
   setOrientation(orientation) {
+    this.reviewFocus?.abort();
     this.orientationAnimation?.finish('cancelled');
     const { origin, quat4, zoom } = normaliseMoorhenOrientation(orientation);
 
@@ -1528,6 +1549,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   animateOrientation(orientation, duration = 400, { signal } = {}) {
+    this.reviewFocus?.abort();
     this.orientationAnimation?.finish('cancelled');
     if (this.destroyed) return Promise.resolve({ status: 'destroyed' });
     if (signal?.aborted) return Promise.resolve({ status: 'cancelled' });
@@ -1923,6 +1945,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   async destroy() {
+    this.reviewFocus?.abort();
     if (this.destroyed) return;
     this.destroyed = true;
     if (this.sceneSettingsGuard) {

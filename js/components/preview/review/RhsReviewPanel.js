@@ -1,22 +1,25 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Button, CircularProgress, Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
 import RichTooltip from '../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { hideInactiveRhsObservations, showAllRhsObservations } from './rhsShowAll';
-import { createRhsReviewItems } from '../molecule/utils/rhsObservations';
 import { useRhsObservationResult } from './useRhsObservationResult';
+import { useRhsReviewData } from './useRhsReviewData';
 import { ReviewGrid } from './ReviewGrid';
-import { ReviewLigandImage } from './ReviewLigandImage';
+import { ReviewInteractionImage } from './ReviewInteractionImage';
+import { ReviewContactAnalysis } from '../../../viewer/contacts/reviewContactAnalysis';
 import { ReviewCenterButton } from './ReviewCenterButton';
-import { ReviewStatusControls } from './ReviewStatusControls';
+import { ReviewCardDetails } from './ReviewCardDetails';
+import { ReviewObservationLink } from './ReviewObservationLink';
 import { ReviewGradeFilters } from './ReviewGradeFilters';
-import { ReviewDesignDbAction } from './ReviewDesignDbAction';
+import { ReviewExportAction } from './ReviewExportAction';
+import { ReviewScoreToolbar } from './ReviewScoreToolbar';
+import { MAX_REVIEW_CARD_PERCENT } from '../../../constants/reviewSettings';
 
-const renderImage = item => <ReviewLigandImage item={item} />;
 const renderActions = item => <ReviewCenterButton item={item} />;
-const renderDetails = item => <ReviewStatusControls item={item} />;
+const renderHeading = item => <ReviewObservationLink item={item} />;
 
 const useStyles = makeStyles(theme => ({
   actions: {
@@ -32,8 +35,27 @@ export const RhsReviewPanel = () => {
   const classes = useStyles();
   const dispatch = useDispatch();
   const loaded = useSelector(state => state.apiReducers.rhsDataIsLoaded);
-  const { data, reviewPoses } = useRhsObservationResult();
-  const items = useMemo(() => createRhsReviewItems(reviewPoses, data.datasetIdsByObservation), [data, reviewPoses]);
+  const cardSizePercent = useSelector(
+    state => state.selectionReducers.review?.cardSizePercent ?? MAX_REVIEW_CARD_PERCENT
+  );
+  const scope = useSelector(state =>
+    JSON.stringify([
+      state.apiReducers.target_on,
+      state.projectReducers?.currentSnapshot?.id,
+      state.selectionReducers.reviewRevision
+    ])
+  );
+  // Each target or snapshot owns its coordinate requests and result cache.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const analysis = useMemo(() => new ReviewContactAnalysis(), [scope]);
+  useEffect(() => () => analysis.dispose(), [analysis]);
+  const renderImage = useCallback(item => <ReviewInteractionImage item={item} analysis={analysis} />, [analysis]);
+  const result = useRhsObservationResult();
+  const model = useRhsReviewData(result);
+  const { items, scoreDefinitions } = model;
+  const renderDetails = useCallback(item => <ReviewCardDetails item={item} scoreDefinitions={scoreDefinitions} />, [
+    scoreDefinitions
+  ]);
   return (
     <>
       <TooltipPathProvider absolute path="fragalysis.preview.review">
@@ -49,6 +71,12 @@ export const RhsReviewPanel = () => {
             </Button>
           </RichTooltip>
           <ReviewGradeFilters disabled={!loaded} />
+          <ReviewScoreToolbar
+            model={model}
+            ordering={result.ordering}
+            disabled={!loaded}
+            cardSizePercent={cardSizePercent}
+          />
         </div>
       </TooltipPathProvider>
       {!loaded ? (
@@ -57,13 +85,15 @@ export const RhsReviewPanel = () => {
         <Typography>No designs to review.</Typography>
       ) : (
         <ReviewGrid
+          scale={cardSizePercent / 100}
           items={items}
+          renderHeading={renderHeading}
           renderImage={renderImage}
           renderActions={renderActions}
           renderDetails={renderDetails}
         />
       )}
-      <ReviewDesignDbAction />
+      <ReviewExportAction key={scope} designCount={loaded ? result.data.observations.length : undefined} />
     </>
   );
 };

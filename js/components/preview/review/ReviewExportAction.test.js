@@ -7,7 +7,7 @@ import { DJANGO_CONTEXT } from '../../../utils/djangoContext';
 import { api } from '../../../utils/api';
 import { TooltipProvider } from '../../tooltip/TooltipContext';
 import { tootlipProvider } from '../../tooltip/resolver';
-import { ReviewDesignDbAction } from './ReviewDesignDbAction';
+import { ReviewExportAction } from './ReviewExportAction';
 
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: {} }));
 jest.mock('../../../utils/api', () => ({ api: jest.fn(), METHOD: { POST: 'POST' } }));
@@ -19,33 +19,44 @@ const setup = context => {
   return render(
     <ThemeProvider theme={getTheme()}>
       <TooltipProvider provider={tootlipProvider}>
-        <ReviewDesignDbAction />
+        <ReviewExportAction designCount={5} />
       </TooltipProvider>
     </ThemeProvider>
   );
 };
 
-describe('review DesignDB placeholder', () => {
-  it('labels the warning, disables confirmation, and dismisses with NO without submitting', async () => {
+describe('design review export preview', () => {
+  it('explains both unavailable destinations and restores focus on Cancel without a download or submission', async () => {
     expect.hasAssertions();
     setup({ pk: 7, authenticated: true, username: 'tester' });
     const user = userEvent.setup();
-    const action = screen.getByRole('button', { name: 'Push to DesignDB' });
+    const download = jest.spyOn(HTMLAnchorElement.prototype, 'click');
+    const action = screen.getByRole('button', { name: 'Export' });
     expect(action).toBeEnabled();
     await user.click(action);
-    const dialog = screen.getByRole('dialog', { name: 'WARNING! Coming soon' });
+    const dialog = screen.getByRole('dialog', { name: 'WARNING!' });
     expect(dialog).toHaveAccessibleDescription(
-      'Are you sure you want to push the most recent Design status to DesignDB? This step cannot be reverted!'
+      'Export will include all designs in this target, even those hidden by filters. 5 designs loaded.'
     );
-    const yes = within(dialog).getByRole('button', { name: 'YES', exact: true });
-    expect(yes).toBeDisabled();
-    fireEvent.click(yes);
+    const sdf = within(dialog).getByRole('checkbox', { name: 'Download SDF file' });
+    const push = within(dialog).getByRole('checkbox', { name: 'Push to DesignDB' });
+    expect(sdf).toHaveAccessibleDescription(/Coming soon.*original structures/);
+    expect(push).toHaveAccessibleDescription(/Coming soon.*latest saved statuses and comments.*higher permissions/);
+    for (const option of [sdf, push]) {
+      expect(option).toBeDisabled();
+      await user.click(option);
+      expect(option).not.toBeChecked();
+    }
+    const confirm = within(dialog).getByRole('button', { name: 'Export' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
     expect(dialog).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'NO', exact: true })).toHaveFocus();
-    await user.click(within(dialog).getByRole('button', { name: 'NO', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(action).toHaveFocus();
     expect(api).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    download.mockRestore();
   });
 
   it('supports keyboard opening and Escape dismissal without submitting', async () => {
@@ -54,10 +65,11 @@ describe('review DesignDB placeholder', () => {
     const user = userEvent.setup();
     await user.tab();
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('dialog', { name: 'WARNING! Coming soon' })).toBeVisible();
+    const dialog = screen.getByRole('dialog', { name: 'WARNING!' });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Push to DesignDB' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveFocus();
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -66,7 +78,7 @@ describe('review DesignDB placeholder', () => {
     context => {
       expect.hasAssertions();
       setup(context);
-      const action = screen.getByRole('button', { name: 'Push to DesignDB' });
+      const action = screen.getByRole('button', { name: 'Export' });
       expect(action).toBeDisabled();
       fireEvent.click(action);
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -78,9 +90,9 @@ describe('review DesignDB placeholder', () => {
     expect.hasAssertions();
     setup({ pk: 7, authenticated: false });
     const user = userEvent.setup();
-    await user.hover(screen.getByRole('button', { name: 'Push to DesignDB' }).parentElement);
+    await user.hover(screen.getByRole('button', { name: 'Export' }).parentElement);
     expect(await screen.findByRole('tooltip', {}, { timeout: 2500 })).toHaveTextContent(
-      'Log in to preview Push to DesignDB. This feature is coming soon'
+      'Log in to preview export options for this target'
     );
     expect(api).not.toHaveBeenCalled();
   });

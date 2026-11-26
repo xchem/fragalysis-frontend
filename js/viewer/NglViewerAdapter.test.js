@@ -304,6 +304,41 @@ describe('ngl viewer adapter', () => {
     expect(scale.z).toBeCloseTo(12 / Math.tan(Math.PI / 9));
   });
 
+  it('centers Review on transformed native coordinates using the original explicit isotope masses', () => {
+    expect.hasAssertions();
+    const stage = { ...createStage(), getZoomForBox: jest.fn(() => -90) };
+    const adapter = new NglViewerAdapter(stage);
+    const sdf =
+      'ligand\n\n\n  2  0  0  0  0  0            999 V2000\n' +
+      '    0.0000    0.0000    0.0000 H   0\n    6.0000    0.0000    0.0000 C   0\nM  ISO  1   1   2\nM  END';
+    stage.getComponentsByName.mockReturnValue({
+      first: {
+        matrix: new Matrix4().makeTranslation(8, -4, 2),
+        structure: {
+          atomCount: 2,
+          getAtomProxy: () => ({
+            get x() {
+              return this.index * 6;
+            },
+            y: 0,
+            z: 0
+          })
+        }
+      }
+    });
+    adapter.centerReviewLigands([{ name: 'design', sdf }]);
+    const camera = stage.viewerControls.orient.mock.calls[0][0];
+    expect(camera[12]).toBeCloseTo(-(8 + (6 * 12.011) / (12.011 + 2.014101778)), 8);
+    expect(camera.slice(13, 15)).toStrictEqual([4, -2]);
+    expect(stage.getZoomForBox.mock.calls[0][0].max.x).toBeGreaterThan(-camera[12] - 8);
+    expect(() => adapter.centerReviewLigands([{ name: 'design', sdf: '' }])).toThrow(
+      'Expected coordinates for one ligand'
+    );
+    stage.getZoomForBox.mockReturnValue(0);
+    expect(() => adapter.centerReviewLigands([{ name: 'design', sdf }])).toThrow('Unable to fit the group');
+    expect(stage.viewerControls.orient).toHaveBeenCalledTimes(1);
+  });
+
   it('centers ligands with equal weight and aligns their widest separation horizontally', () => {
     expect.hasAssertions();
     const stage = { ...createStage(), getZoomForBox: jest.fn(() => -100) };

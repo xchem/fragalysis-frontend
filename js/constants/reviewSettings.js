@@ -1,10 +1,48 @@
-export const DEFAULT_REVIEW_HEIGHT = 376;
+// Initial estimate; the mounted Review grid measures the actual controls and fits one complete card row.
+export const DEFAULT_REVIEW_HEIGHT = 670;
 export const MIN_REVIEW_HEIGHT = 160;
+export const MIN_REVIEW_CARD_PERCENT = 50;
+export const MAX_REVIEW_CARD_PERCENT = 100;
+export const REVIEW_CARD_PERCENT_STEP = 5;
 export const SET_REVIEW_SETTINGS = 'SET_REVIEW_SETTINGS';
 export const SET_REVIEW_OWNERSHIP = 'SET_REVIEW_OWNERSHIP';
 
 const sides = ['lhs', 'rhs'];
 const sorts = ['POSE_NAME', 'COMPOUND_CODE', 'OBSERVATION_COUNT', 'CANONSITE_NUMBER', 'CONFORMERSITE_NUMBER'];
+export const REVIEW_SCORE_SORT_PREFIX = 'SCORE:';
+export const normalizeReviewMetricId = value => {
+  if (typeof value !== 'string') return null;
+  try {
+    const parts = JSON.parse(value);
+    return Array.isArray(parts) &&
+      parts.length === 5 &&
+      ['computed-set', 'result-upload', 'dataset', 'target'].includes(parts[0]) &&
+      (typeof parts[1] === 'string' || (parts[0] === 'target' && parts[1] === null)) &&
+      typeof parts[2] === 'string' &&
+      typeof parts[3] === 'string' &&
+      (parts[4] === null || typeof parts[4] === 'string')
+      ? JSON.stringify(parts)
+      : null;
+  } catch (error) {
+    return null;
+  }
+};
+export const normalizeReviewScoreDisplay = value => ({
+  headerMetric: normalizeReviewMetricId(value?.headerMetric),
+  overrides: Object.fromEntries(
+    Object.entries(value?.overrides && !Array.isArray(value.overrides) ? value.overrides : {}).flatMap(([id, metric]) =>
+      id && normalizeReviewMetricId(metric) ? [[id, normalizeReviewMetricId(metric)]] : []
+    )
+  )
+});
+const normalizeSort = (value, side) => {
+  if (sorts.includes(value) || (side === 'rhs' && value === 'MOLECULAR_WEIGHT')) return value;
+  if (side === 'rhs' && typeof value === 'string' && value.startsWith(REVIEW_SCORE_SORT_PREFIX)) {
+    const metric = normalizeReviewMetricId(value.slice(REVIEW_SCORE_SORT_PREFIX.length));
+    if (metric) return REVIEW_SCORE_SORT_PREFIX + metric;
+  }
+  return 'POSE_NAME';
+};
 const id = value =>
   (typeof value === 'string' && value.length) || (typeof value === 'number' && Number.isFinite(value));
 const ids = values => [...new Set((Array.isArray(values) ? values : []).filter(id).map(String))];
@@ -45,23 +83,41 @@ export const normalizeReviewSettings = value => ({
     typeof value?.height === 'number' && Number.isFinite(value.height)
       ? Math.max(MIN_REVIEW_HEIGHT, value.height)
       : DEFAULT_REVIEW_HEIGHT,
+  cardSizePercent: Number.isFinite(value?.cardSizePercent)
+    ? Math.min(
+        MAX_REVIEW_CARD_PERCENT,
+        Math.max(
+          MIN_REVIEW_CARD_PERCENT,
+          Math.round(value.cardSizePercent / REVIEW_CARD_PERCENT_STEP) * REVIEW_CARD_PERCENT_STEP
+        )
+      )
+    : MAX_REVIEW_CARD_PERCENT,
   orderingBySide: Object.fromEntries(
     sides
       .filter(side => value?.orderingBySide?.[side])
       .map(side => [
         side,
         {
-          sortOption: sorts.includes(value.orderingBySide[side].sortOption)
-            ? value.orderingBySide[side].sortOption
-            : 'POSE_NAME',
+          sortOption: normalizeSort(value.orderingBySide[side].sortOption, side),
           ascending: value.orderingBySide[side].ascending !== false
         }
       ])
   ),
+  diagramMembers: Object.fromEntries(
+    Object.entries(
+      value?.diagramMembers && typeof value.diagramMembers === 'object' && !Array.isArray(value.diagramMembers)
+        ? value.diagramMembers
+        : {}
+    )
+      .filter(([cardId, memberId]) => cardId && id(memberId))
+      .map(([cardId, memberId]) => [cardId, String(memberId)])
+  ),
+  scoreDisplay: normalizeReviewScoreDisplay(value?.scoreDisplay),
   ligandGroups: normalizeReviewOwnership(value?.ligandGroups)
 });
 
-export const normalizeReviewSelection = (selection = {}) => {
+export const normalizeReviewSelection = savedSelection => {
+  const selection = savedSelection ?? {};
   const rhs = selection.unifiedFilter?.rhs || {};
   return {
     ...selection,

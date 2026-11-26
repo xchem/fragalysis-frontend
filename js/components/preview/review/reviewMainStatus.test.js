@@ -10,12 +10,14 @@ import { DJANGO_CONTEXT } from '../../../utils/djangoContext';
 import apiReducers from '../../../reducers/api/apiReducers';
 import { ToastContext } from '../../toast';
 import { QualityStatusWrapper } from '../molecule/moleculeView/qualityStatus/QualityStatusWrapper';
+import { getQualityStatuses } from '../molecule/moleculeView/qualityStatus/api/api';
 import { ReviewCard } from './ReviewCard';
 import { ReviewStatusControls } from './ReviewStatusControls';
-import { createReviewStatusController, selectReviewMainStatus } from './reviewMainStatus';
+import { ReviewComments } from './ReviewComments';
+import { createReviewStatusController } from './reviewMainStatus';
 
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: {} }));
-jest.mock('../../../utils/api', () => ({ api: jest.fn(), METHOD: { POST: 'POST' } }));
+jest.mock('../../../utils/api', () => ({ api: jest.fn(), METHOD: { GET: 'GET', POST: 'POST' } }));
 
 const deferred = () => {
   let resolve;
@@ -53,7 +55,9 @@ const setup = (statuses = []) => {
       action.type === 'TEST_TARGET'
         ? { ...state, target_on: action.target, quality_statuses: [] }
         : apiReducers(state, action),
-    selectionReducers: (state = { fragmentDisplayList: [10], moleculeAllSelection: [20], proteinList: [30] }) => state
+    selectionReducers: (state = { fragmentDisplayList: [10], moleculeAllSelection: [20], proteinList: [30] }) => state,
+    projectReducers: (state = {}, action) =>
+      action.type === 'TEST_SNAPSHOT' ? { currentSnapshot: { id: action.id } } : state
   });
   const store = legacy_createStore(
     reducer,
@@ -78,7 +82,12 @@ const setup = (statuses = []) => {
             <ReviewCard
               label="v1a"
               image={<button onClick={imageToggle}>Image toggle</button>}
-              details={<ReviewStatusControls item={item} />}
+              details={
+                <>
+                  <ReviewStatusControls item={item} />
+                  <ReviewComments item={item} />
+                </>
+              }
             />
           )}
         </ToastContext.Provider>
@@ -88,197 +97,276 @@ const setup = (statuses = []) => {
   return { store, controller, actions, page, imageToggle };
 };
 
-describe('review main-status shortcuts', () => {
-  it('saves the observation main status, waits for confirmation, updates both summaries, and ignores the current grade', async () => {
+const light = (colour, label = 'v1a') =>
+  screen.getByRole('button', { name: `Select ${colour} personal grade for ${label}` });
+const editor = () => screen.getByRole('textbox', { name: 'Comments for v1a' });
+const saveButton = () => screen.getByRole('button', { name: 'Save comment' });
+const personal = overrides =>
+  record({
+    main_status: false,
+    status: 'BAD',
+    comment: 'Inspect the density',
+    timestamp: '2026-10-29T10:01:00Z',
+    ...overrides
+  });
+
+describe('personal grades and comments on Review cards', () => {
+  it('submits the selected grade and comment together once and leaves both shared summaries on their original grade', async () => {
     expect.hasAssertions();
-    const test = setup([peer]);
+    const shared = record({ id: 50 });
+    const test = setup([peer, shared]);
+    const selection = test.store.getState().selectionReducers;
     const view = render(test.page(true));
+    expect(light('red')).toHaveAttribute('aria-pressed', 'false');
+    expect(light('green')).toHaveAttribute('aria-pressed', 'false');
+    expect(saveButton()).toBeDisabled();
+    fireEvent.change(editor(), { target: { value: '   ' } });
+    fireEvent.click(light('red'));
+    expect(saveButton()).toBeDisabled();
+    fireEvent.change(editor(), { target: { value: '  Inspect the density\nnear sulfur  ' } });
+    fireEvent.blur(editor());
+    view.rerender(test.page(false));
+    view.rerender(test.page(true));
+    expect(editor()).toHaveValue('  Inspect the density\nnear sulfur  ');
+    expect(light('red')).toHaveAttribute('aria-pressed', 'true');
+    expect(api).not.toHaveBeenCalled();
     const response = deferred();
     api.mockReturnValueOnce(response.promise);
-    const selection = test.store.getState().selectionReducers;
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Set green main status for v1a' }));
+      fireEvent.click(saveButton());
+      fireEvent.click(saveButton());
     });
-    expect(api).toHaveBeenCalledWith(
-      expect.objectContaining({
-        method: 'POST',
-        url: expect.stringMatching(/\/api\/site_observation_quality\/$/),
-        data: { status: 'GOOD', site_observation: 10, user: 7, main_status: true, comment: 'Main status change' }
-      })
-    );
-    expect(screen.getByRole('progressbar', { name: 'Saving main status for v1a' })).toBeInTheDocument();
-    ['green', 'yellow', 'red'].forEach(colour =>
-      expect(screen.getByRole('button', { name: `Set ${colour} main status for v1a` })).toBeDisabled()
-    );
-    expect(screen.getByRole('button', { name: 'Quality status for v1a: NONE' })).toBeInTheDocument();
-    await act(async () => {
-      view.rerender(test.page(false));
-    });
-    await act(async () => {
-      view.rerender(test.page(true));
-    });
-    expect(screen.getByRole('button', { name: 'Set red main status for v1a' })).toBeDisabled();
-    await act(async () => {
-      response.resolve({ data: record() });
-    });
-    expect(screen.getByRole('button', { name: 'Quality status for v1a: GOOD' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Navigator status: GOOD' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Set green main status for v1a' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Set green main status for v1a' }));
-    });
+    expect(saveButton()).toBeDisabled();
     expect(api).toHaveBeenCalledTimes(1);
-    api.mockResolvedValueOnce({ data: record({ id: 101, status: 'MEDIOCRE' }) });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Set yellow main status for v1a' }));
+    expect(api).toHaveBeenCalledWith({
+      url: expect.stringMatching(/\/api\/site_observation_quality\/$/),
+      method: 'POST',
+      data: { site_observation: 10, main_status: false, status: 'BAD', comment: 'Inspect the density\nnear sulfur' }
     });
-    expect(screen.getByRole('button', { name: 'Quality status for v1a: MEDIOCRE' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Navigator status: MEDIOCRE' })).toBeInTheDocument();
+    await act(async () => {
+      response.resolve({ data: personal({ comment: 'Inspect the density\nnear sulfur' }) });
+    });
+    expect(editor()).toHaveValue('');
+    expect(light('red')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Saved')).toBeInTheDocument();
     expect(
-      test.store.getState().apiReducers.quality_statuses.filter(status => status.main_status === false)
-    ).toStrictEqual([peer]);
+      within(screen.getByRole('group', { name: 'Grades for v1a' }))
+        .getAllByRole('button')
+        .at(-1)
+    ).toBe(screen.getByRole('button', { name: 'Quality status for v1a: GOOD' }));
+    expect(screen.getByRole('button', { name: 'Navigator status: GOOD' })).toBeInTheDocument();
+    expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([
+      personal({ comment: 'Inspect the density\nnear sulfur' }),
+      peer,
+      shared
+    ]);
     expect(test.store.getState().selectionReducers).toBe(selection);
-    expect(test.actions.filter(action => action.type.includes('QUALITY_STATUS'))).toHaveLength(2);
-    expect(screen.queryByText('Set status:')).not.toBeInTheDocument();
     expect(test.imageToggle).not.toHaveBeenCalled();
   });
 
-  it('ignores default load records and personal peer reviews, and keeps summary details and peer history available', async () => {
+  it('uses only the current user’s latest peer grade and permits a new comment with that grade', async () => {
     expect.hasAssertions();
-    const test = setup([record({ comment: 'Created on load' }), peer]);
+    const test = setup([
+      record({ id: 90, status: 'BAD' }),
+      peer,
+      personal({ id: 3, status: 'MEDIOCRE' }),
+      personal({ id: 2 })
+    ]);
     render(test.page(true));
-    expect(screen.getByRole('button', { name: 'Set green main status for v1a' })).toHaveAttribute(
-      'aria-pressed',
-      'false'
-    );
-    const summary = screen.getByRole('button', { name: 'Quality status for v1a: NONE' });
-    fireEvent.keyDown(summary, { key: 'Enter' });
-    expect(summary).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Peer review:')).toBeInTheDocument();
-    expect(screen.getByText('Personal review')).toBeInTheDocument();
-    expect(screen.queryByText('Created on load')).not.toBeInTheDocument();
+    expect(light('yellow')).toHaveAttribute('aria-pressed', 'true');
+    expect(saveButton()).toBeDisabled();
+    fireEvent.change(editor(), { target: { value: 'Second look' } });
+    api.mockResolvedValueOnce({ data: personal({ status: 'MEDIOCRE', comment: 'Second look' }) });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    expect(api.mock.calls[0][0].data).toStrictEqual({
+      site_observation: 10,
+      status: 'MEDIOCRE',
+      main_status: false,
+      comment: 'Second look'
+    });
+    expect(screen.getByRole('button', { name: 'Quality status for v1a: BAD' })).toBeInTheDocument();
+  });
+
+  it('requires a personal grade even when the observation has a shared grade or another reviewer’s grade', async () => {
+    expect.hasAssertions();
+    const test = setup([record(), peer, personal({ id: 8, auto_assigned: true })]);
+    render(test.page(true));
+    fireEvent.change(editor(), { target: { value: 'Needs checking' } });
+    expect(saveButton()).toBeDisabled();
+
+    test.controller.setDraft(10, 'Needs checking');
+
+    expect(await test.controller.saveComment(10)).toBe(false);
+    expect(api).not.toHaveBeenCalled();
+    fireEvent.click(light('green'));
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it('requires an explicit choice when a former shared row could be mistaken for a personal grade', () => {
+    expect.hasAssertions();
+    render(setup([record(), personal({ timestamp: '2026-10-28T10:00:00Z', comment: 'Earlier status' })]).page(true));
+    expect(light('red')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.change(editor(), { target: { value: 'New review' } });
+    expect(saveButton()).toBeDisabled();
+    fireEvent.click(light('red'));
+    expect(saveButton()).toBeEnabled();
     expect(api).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {},
-    { pk: 7, authenticated: false, username: 'tester' },
-    { authenticated: true, username: 'tester' },
-    { pk: 7, authenticated: true, username: 'NOT_LOGGED_IN' }
-  ])('disables grading for unauthenticated context %# while keeping summary inspection available', async context => {
-    expect.hasAssertions();
-    const test = setup([peer]);
-    Object.keys(DJANGO_CONTEXT).forEach(key => delete DJANGO_CONTEXT[key]);
-    Object.assign(DJANGO_CONTEXT, context);
-    render(test.page(true));
-    const card = screen.getByRole('listitem', { name: 'v1a' });
-    expect(within(card).getAllByRole('button', { name: /Set .* main status/ })).toHaveLength(3);
-    within(card)
-      .getAllByRole('button', { name: /Set .* main status/ })
-      .forEach(button => expect(button).toBeDisabled());
-    fireEvent.click(within(card).getByRole('button', { name: 'Quality status for v1a: NONE' }));
-    expect(screen.getByText('Peer review:')).toBeInTheDocument();
-    expect(screen.getByText('Personal review')).toBeInTheDocument();
-    expect(screen.queryByText('Set status:')).not.toBeInTheDocument();
-    await test.controller.save(10, 'GOOD');
-    expect(api).not.toHaveBeenCalled();
-  });
+  it.each([{}, { pk: 7, authenticated: false }, { authenticated: true }, { pk: 7, username: 'NOT_LOGGED_IN' }])(
+    'keeps personal inputs read-only for unsigned contexts %# and leaves shared history accessible',
+    async context => {
+      expect.hasAssertions();
+      const test = setup([peer]);
+      Object.keys(DJANGO_CONTEXT).forEach(key => delete DJANGO_CONTEXT[key]);
+      Object.assign(DJANGO_CONTEXT, context);
+      render(test.page(true));
+      expect(light('red')).toBeDisabled();
+      expect(editor()).toBeDisabled();
+      expect(saveButton()).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Quality status for v1a: NONE' }), { key: 'Enter' });
+      expect(screen.getByText('Personal review')).toBeInTheDocument();
 
-  it('reports a rejected save without changing the grade, allows retry, and never triggers the image button', async () => {
-    expect.hasAssertions();
-    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
-    const test = setup([record({ status: 'BAD' }), peer]);
-    render(test.page(true));
-    api.mockRejectedValueOnce(new Error('network unavailable'));
-    try {
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Set green main status for v1a' }));
-      });
-      expect(screen.getByRole('alert')).toHaveTextContent('Status not saved. Try again.');
-      expect(screen.getByRole('button', { name: 'Quality status for v1a: BAD' })).toBeInTheDocument();
-      expect(test.actions.filter(action => action.type.includes('QUALITY_STATUS'))).toHaveLength(0);
-      expect(screen.getByRole('button', { name: 'Set green main status for v1a' })).toBeEnabled();
-      api.mockResolvedValueOnce({ data: record({ id: 101 }) });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Set green main status for v1a' }));
-      });
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Quality status for v1a: GOOD' })).toBeInTheDocument();
-      expect(test.actions.every(action => action.type.includes('QUALITY_STATUS'))).toBe(true);
-    } finally {
-      log.mockRestore();
+      test.controller.selectGrade(10, 'BAD');
+
+      test.controller.setDraft(10, 'Blocked');
+
+      expect(await test.controller.saveComment(10)).toBe(false);
+      expect(api).not.toHaveBeenCalled();
     }
-  });
+  );
 
   it.each([
-    [],
-    {},
     null,
-    { id: 0 },
-    record({ id: true }),
-    record({ site_observation: '10' }),
-    record({ site_observation: 20 }),
-    record({ main_status: false }),
-    record({ user: 8 }),
-    record({ status: 'BAD' }),
-    record({ comment: 'Created on load' })
-  ])('rejects an invalid or mismatched response %# before acknowledging a grade', async response => {
+    [],
+    personal({ id: 0 }),
+    personal({ site_observation: 20 }),
+    personal({ user: 8 }),
+    personal({ main_status: true }),
+    personal({ comment: 'Other' }),
+    personal({ status: 'GOOD' }),
+    personal({ timestamp: null })
+  ])('retains grade and text after mismatched acknowledgement %# and permits retry', async response => {
     expect.hasAssertions();
     const test = setup([peer]);
+
+    test.controller.selectGrade(10, 'BAD');
+
+    test.controller.setDraft(10, 'Inspect the density');
+
     api.mockResolvedValueOnce({ data: response });
-    expect(await test.controller.save(10, 'GOOD')).toBe(false);
-    expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([peer]);
-    expect(test.controller.getSnapshot()['10']).toStrictEqual({
-      pending: false,
-      error: 'The main status was not saved. Please try again.'
+    expect(await test.controller.saveComment(10)).toBe(false);
+    expect(test.controller.getSnapshot()[10]).toMatchObject({
+      draft: 'Inspect the density',
+      grade: 'BAD',
+      commentError: expect.stringContaining('Check History')
     });
     expect(test.actions).toHaveLength(0);
+    api.mockResolvedValueOnce({ data: personal() });
+    expect(await test.controller.saveComment(10)).toBe(true);
+    expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([personal(), peer]);
   });
 
-  it('deduplicates pending requests per observation while other observations save concurrently', async () => {
+  it('shows a rejected request and keeps both inputs editable for retry', async () => {
     expect.hasAssertions();
     const test = setup();
-    const first = deferred();
-    const second = deferred();
-    api.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    const saving = test.controller.save(10, 'GOOD');
-    expect(test.controller.save(10, 'BAD')).toBe(saving);
-    const other = test.controller.save(20, 'BAD');
-    await Promise.resolve();
-    expect(api).toHaveBeenCalledTimes(2);
-    second.resolve({ data: record({ id: 102, site_observation: 20, status: 'BAD' }) });
-    await other;
-    expect(test.controller.getSnapshot()['10'].pending).toBe(true);
-    first.resolve({ data: record() });
-    await saving;
-    expect(selectReviewMainStatus(test.store.getState(), 10)).toBe('GOOD');
-    expect(selectReviewMainStatus(test.store.getState(), 20)).toBe('BAD');
+    render(test.page(true));
+    fireEvent.click(light('red'));
+    fireEvent.change(editor(), { target: { value: 'Inspect the density' } });
+    api.mockRejectedValueOnce({ response: { status: 400 } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Your grade and comment are kept.');
+    expect(saveButton()).toBeEnabled();
+    expect(light('red')).toHaveAttribute('aria-pressed', 'true');
+    expect(editor()).toHaveValue('Inspect the density');
+    expect(test.store.getState().apiReducers.quality_statuses).toHaveLength(0);
   });
 
-  it('invalidates feedback and late completions on target changes without clearing a newer request', async () => {
+  it('deduplicates a pending save while preserving subsequent edits and allowing another observation to save', async () => {
+    expect.hasAssertions();
+    const { controller, store } = setup();
+    const first = deferred();
+    api.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ data: personal({ site_observation: 20, id: 101 }) });
+    controller.selectGrade(10, 'BAD');
+    controller.setDraft(10, 'Inspect the density');
+    const writing = controller.saveComment(10);
+    controller.selectGrade(10, 'GOOD');
+    controller.setDraft(10, 'Next review');
+    expect(controller.saveComment(10)).toBe(writing);
+    controller.selectGrade(20, 'BAD');
+    controller.setDraft(20, 'Inspect the density');
+    expect(await controller.saveComment(20)).toBe(true);
+    first.resolve({ data: personal() });
+    expect(await writing).toBe(true);
+    expect(controller.getSnapshot()[10]).toMatchObject({ grade: 'GOOD', draft: 'Next review', commentSaved: false });
+    expect(store.getState().apiReducers.quality_statuses).toHaveLength(2);
+  });
+
+  it('isolates target and observation drafts across switches, including an obsolete response', async () => {
+    expect.hasAssertions();
+    const { controller, store } = setup();
+    const first = deferred();
+    api.mockReturnValueOnce(first.promise);
+    controller.selectGrade(10, 'BAD');
+    controller.setDraft(10, 'Inspect the density');
+    controller.setDraft(20, 'Other observation');
+    const old = controller.saveComment(10);
+    await Promise.resolve();
+    store.dispatch({ type: 'TEST_SNAPSHOT', id: 2 });
+    expect(controller.getSnapshot()[10]).toStrictEqual({ grade: 'BAD', draft: 'Inspect the density' });
+    store.dispatch({ type: 'TEST_TARGET', target: 2 });
+    expect(controller.getSnapshot()).toStrictEqual({});
+    controller.selectGrade(10, 'GOOD');
+    controller.setDraft(10, 'Other target');
+    first.resolve({ data: personal() });
+    expect(await old).toBe(false);
+    expect(store.getState().apiReducers.quality_statuses).toHaveLength(0);
+    expect(controller.getSnapshot()[10]).toMatchObject({ grade: 'GOOD', draft: 'Other target' });
+    store.dispatch({ type: 'TEST_TARGET', target: 1 });
+    expect(controller.getSnapshot()).toStrictEqual({
+      10: { grade: 'BAD', draft: 'Inspect the density' },
+      20: { draft: 'Other observation' }
+    });
+    expect(JSON.stringify(store.getState())).not.toContain('"draft"');
+  });
+
+  it('restores the personal grade from later pages of the quality feed after a fresh load', async () => {
+    expect.hasAssertions();
+    setup();
+    api
+      .mockResolvedValueOnce({ data: { results: [record({ id: 1 })], next: '/page2' } })
+      .mockResolvedValueOnce({ data: { results: [personal({ id: 2 })], next: null } });
+    const records = await getQualityStatuses();
+    expect(records).toHaveLength(2);
+    render(setup(records).page(true));
+    expect(light('red')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Quality status for v1a: GOOD' })).toBeInTheDocument();
+  });
+
+  it('reads all history pages on demand and identifies the current shared entry separately from older records', async () => {
     expect.hasAssertions();
     const test = setup();
-    const first = deferred();
-    const second = deferred();
-    api.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    const old = test.controller.save(10, 'GOOD');
-    await Promise.resolve();
-
-    test.store.dispatch({ type: 'TEST_TARGET', target: 2 });
-
-    test.store.dispatch({ type: 'TEST_TARGET', target: 1 });
-
-    expect(test.controller.getSnapshot()).toStrictEqual({});
-    const latest = test.controller.save(10, 'BAD');
-    first.resolve({ data: record() });
-    await old;
-    expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([]);
-    expect(test.controller.getSnapshot()['10'].pending).toBe(true);
-    second.resolve({ data: record({ id: 101, status: 'BAD' }) });
-    await latest;
-    expect(selectReviewMainStatus(test.store.getState(), 10)).toBe('BAD');
+    render(test.page(true));
+    api
+      .mockResolvedValueOnce({
+        data: { results: [peer, record({ comment: 'Created on load', auto_assigned: true })], next: '/next-page' }
+      })
+      .mockResolvedValueOnce({
+        data: { results: [record({ id: 101, comment: 'Confirmed observation' })], next: null }
+      });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Status history for v1a' }));
+    });
+    const history = within(screen.getByRole('dialog', { name: 'Status history for v1a' }));
+    expect(history.getByText('Current shared status')).toBeInTheDocument();
+    expect(history.getByText('Confirmed observation')).toBeInTheDocument();
+    expect(history.getByText('Personal review')).toBeInTheDocument();
+    expect(history.queryByText('Created on load')).not.toBeInTheDocument();
+    expect(api.mock.calls.map(([request]) => request.method)).toStrictEqual(['GET', 'GET']);
+    expect(api.mock.calls[0][0].url).toContain('site_observation=10');
   });
 });

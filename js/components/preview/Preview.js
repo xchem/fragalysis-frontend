@@ -86,6 +86,7 @@ import { TooltipPathProvider } from '../tooltip/TooltipPathContext';
 import { ReviewWorkspace } from './review/ReviewWorkspace';
 import { RhsReviewPanel } from './review/RhsReviewPanel';
 import { ReviewLigandProvider } from './review/ReviewLigandProvider';
+import { ReviewScoreProvider } from './review/ReviewScoreProvider';
 
 const ReactGridLayout = WidthProvider(ResponsiveGridLayout);
 const reviewPanels = { rhs: { title: 'Design review', content: <RhsReviewPanel /> } };
@@ -417,9 +418,11 @@ export default memo(props => {
 
   return (
     <ReviewLigandProvider>
-      <ReviewWorkspace panels={reviewPanels}>
-        <PreviewContainer {...props} />
-      </ReviewWorkspace>
+      <ReviewScoreProvider>
+        <ReviewWorkspace panels={reviewPanels}>
+          <PreviewContainer {...props} />
+        </ReviewWorkspace>
+      </ReviewScoreProvider>
     </ReviewLigandProvider>
   );
 });

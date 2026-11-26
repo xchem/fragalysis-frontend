@@ -35,12 +35,29 @@ export const ReviewWorkspace = ({ panels, children }) => {
   const classes = useStyles();
   const theme = useTheme();
   const rootRef = useRef(null);
+  const panelRef = useRef(null);
   const dispatch = useDispatch();
   const review = useSelector(state => state.selectionReducers.review);
   const revision = useSelector(state => state.selectionReducers.reviewRevision || 0);
+  const snapshotId = useSelector(state => state.projectReducers?.currentSnapshot?.id);
   const activeSide = review?.open ? review.owner : null;
   const orderingBySide = review?.orderingBySide || EMPTY_ORDERING;
   const requestedHeight = review?.height || DEFAULT_REVIEW_HEIGHT;
+  const sizing = useRef(null);
+  // Only a fresh default view auto-fits. Manual sizes and restored snapshot sizes stay authoritative.
+  if (
+    !sizing.current ||
+    sizing.current.revision !== revision ||
+    sizing.current.snapshotId !== snapshotId ||
+    sizing.current.height !== requestedHeight
+  ) {
+    sizing.current = {
+      revision,
+      snapshotId,
+      height: requestedHeight,
+      automatic: snapshotId == null && requestedHeight === DEFAULT_REVIEW_HEIGHT
+    };
+  }
   const [availableHeight, setAvailableHeight] = useState(0);
   const dividerHeight = 4 + 2 * Number.parseFloat(theme.spacing());
 
@@ -89,17 +106,27 @@ export const ReviewWorkspace = ({ panels, children }) => {
   const resizeReview = useCallback(
     (_x, y) => {
       const bottom = rootRef.current.getBoundingClientRect().bottom;
-      dispatch({ type: SET_REVIEW_SETTINGS, settings: { height: clampHeight(bottom - y - dividerHeight / 2) } });
+      const height = clampHeight(bottom - y - dividerHeight / 2);
+      sizing.current = { ...sizing.current, height, automatic: false };
+      dispatch({ type: SET_REVIEW_SETTINGS, settings: { height } });
     },
     [dispatch, clampHeight, dividerHeight]
   );
-  const context = useMemo(() => ({ activeSide, toggleReview, closeReview, orderingBySide, setOrdering }), [
-    activeSide,
-    toggleReview,
-    closeReview,
-    orderingBySide,
-    setOrdering
-  ]);
+  const reportViewport = useCallback(
+    (viewportHeight, rowHeight) => {
+      if (!panelRef.current || viewportHeight <= 0 || !sizing.current.automatic) return;
+      const height = Math.ceil(panelRef.current.getBoundingClientRect().height - viewportHeight + rowHeight);
+      if (height !== sizing.current.height) {
+        sizing.current = { ...sizing.current, height };
+        dispatch({ type: SET_REVIEW_SETTINGS, settings: { height } });
+      }
+    },
+    [dispatch]
+  );
+  const context = useMemo(
+    () => ({ activeSide, toggleReview, closeReview, orderingBySide, setOrdering, reportViewport }),
+    [activeSide, toggleReview, closeReview, orderingBySide, setOrdering, reportViewport]
+  );
   const panel = panels[activeSide];
 
   return (
@@ -109,7 +136,7 @@ export const ReviewWorkspace = ({ panels, children }) => {
         {panel && (
           <>
             <Resizer orientation="horizontal" onResize={resizeReview} />
-            <div className={classes.panel} style={{ height: clampHeight(requestedHeight) }}>
+            <div ref={panelRef} className={classes.panel} style={{ height: clampHeight(requestedHeight) }}>
               <ReviewPanel key={revision} title={panel.title} onClose={closeReview}>
                 {panel.content}
               </ReviewPanel>

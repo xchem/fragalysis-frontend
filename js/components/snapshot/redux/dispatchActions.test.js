@@ -1,4 +1,5 @@
 import configureStore from 'redux-mock-store';
+import { applyMiddleware, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { changeSnapshot, createNewSnapshot } from './dispatchActions';
 import { api, METHOD } from '../../../utils/api';
@@ -15,7 +16,8 @@ import { setCurrentSnapshot } from '../../projects/redux/actions';
 import { setSwitchingSnapshotWithinProject, setIsLoadingSnapshotDialog, setSharedSnapshot } from './actions';
 import { setEntireState } from '../../../reducers/actions';
 import { rootReducer } from '../../../reducers/rootReducer';
-import { SET_REVIEW_SETTINGS } from '../../../constants/reviewSettings';
+import { normalizeReviewSettings, SET_REVIEW_SETTINGS } from '../../../constants/reviewSettings';
+import { createSnapshotStateForSaving } from './utilitySnapshotShapes';
 
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: {} }));
 
@@ -324,6 +326,73 @@ describe('in-place snapshot switching', () => {
     expect(store.getActions()).not.toContainEqual(setSnapshotLoadingInProgress(false));
     fetch.reject(new Error('Fetch failed'));
     await expect(next).rejects.toThrow('Fetch failed');
+  });
+
+  it('switches between distinct Review configurations and an inline legacy snapshot in the same live store', async () => {
+    expect.hasAssertions();
+    const store = legacy_createStore(rootReducer, applyMiddleware(thunk));
+    const metric = '["dataset","7","Energy","float",null]';
+    const other = '["dataset","8","Energy","float",null]';
+    const a = normalizeReviewSettings({
+      owner: 'rhs',
+      open: true,
+      height: 470,
+      cardSizePercent: 65,
+      orderingBySide: { rhs: { sortOption: `SCORE:${metric}`, ascending: false } },
+      scoreDisplay: { headerMetric: metric, overrides: { 7: other } },
+      diagramMembers: { 7: '9' },
+      ligandGroups: {
+        groups: [
+          { id: '7', members: ['9'] },
+          { id: '8', members: ['9'] }
+        ],
+        members: [{ id: '9', code: 'shared', owned: ['2'], held: [] }]
+      }
+    });
+    const b = normalizeReviewSettings({
+      owner: 'rhs',
+      open: true,
+      height: 580,
+      cardSizePercent: 90,
+      orderingBySide: { rhs: { sortOption: 'MOLECULAR_WEIGHT', ascending: true } },
+      scoreDisplay: { headerMetric: other, overrides: { 91: metric } },
+      diagramMembers: { 91: 91 }
+    });
+    const saves = [a, b].map(review =>
+      createSnapshotStateForSaving({
+        ...store.getState(),
+        selectionReducers: { ...store.getState().selectionReducers, review }
+      })
+    );
+    const legacy = destinationState();
+    api.mockImplementation(({ url }) => {
+      const id = Number(url.match(/\/(\d+)\/?$/)[1]);
+      if (!url.includes('/snapshot_state/')) return Promise.resolve(responseFor(id, legacy));
+      return id === 3
+        ? Promise.reject({ response: { status: 404 } })
+        : Promise.resolve({ data: { state: saves[id - 1] } });
+    });
+    for (const [id, expected] of [
+      [1, a],
+      [2, b],
+      [3, normalizeReviewSettings()],
+      [1, a]
+    ]) {
+      await store.dispatch(changeSnapshot(7, id, null));
+      await frame();
+      expect(store.getState().selectionReducers.review).toStrictEqual(expected);
+      expect(store.getState().projectReducers.currentSnapshot.id).toBe(id);
+    }
+  });
+
+  it('propagates a state-service failure without applying stale inline settings', async () => {
+    expect.hasAssertions();
+    const failure = { response: { status: 500 } };
+    api.mockResolvedValueOnce(responseFor(2)).mockRejectedValueOnce(failure);
+    const store = mockStore(baseState());
+    await expect(store.dispatch(changeSnapshot(7, 2, viewer))).rejects.toBe(failure);
+    expect(actionsOf(store, reloadSelectionReducer)).toHaveLength(0);
+    expect(store.getActions()).toContainEqual(setSnapshotLoadingInProgress(false));
   });
 
   it('retains legacy snapshot-state fallback and the initial/job full-state hydration path', async () => {

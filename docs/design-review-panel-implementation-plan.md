@@ -2,6 +2,12 @@
 
 Date: 2026-10-29
 
+Revised client specification: see [the revision implementation plan](design-review-client-revision-implementation-plan.md)
+(2026-11-25). That document records the new requirements and user clarifications, including Review-only mass-weighted
+automatic centering, richer cards, scores, comments, and the combined Export placeholder. The completed checkpoints and
+test results below remain the historical record of the current implementation; they do not establish acceptance of the
+revised specification.
+
 Status: checkpoints 1-12 and additional checkpoints 6a and 7a implemented; final automated/build gates passed. Live checks passed on the local five-card fixture, including snapshot save/restore, shared-inspiration ownership, grading, the authenticated DesignDB dialog, and viewer/layout integration. Different-target, large-list/multi-dataset, and extended runtime acceptance limits are recorded under checkpoint 12.
 
 Initial scope: RHS enabled; shared components and contracts support a future LHS implementation.

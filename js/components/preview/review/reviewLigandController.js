@@ -6,6 +6,8 @@ import { appendToBeDisplayedList, updateInToBeDisplayedList } from '../../../red
 import { appendToBeDisplayedListForDataset, updateInToBeDisplayedListForDataset } from '../../datasets/redux/actions';
 import { copyRepresentationSettingsList } from '../../../viewer/representationState';
 import { observeStructureOperation } from '../../../reducers/ngl/structureOperationCompletion';
+import { setNglOrientation } from '../../../reducers/ngl/actions';
+import { getReviewLigandName } from './reviewLigandState';
 import { selectRhsObservationData } from '../molecule/utils/rhsObservations';
 import { isReviewGroupComplete, isReviewLigandVisible, resolveRhsReviewGroup } from './rhsReviewInspirations';
 import { SET_REVIEW_OWNERSHIP, normalizeReviewOwnership } from '../../../constants/reviewSettings';
@@ -118,7 +120,10 @@ export const createReviewLigandController = ({
   };
   const reset = () => {
     generation += 1;
-    jobs.forEach(job => job.receipts.forEach(receipt => receipt.cancel()));
+    jobs.forEach(job => {
+      job.focus?.abort();
+      job.receipts.forEach(receipt => receipt.cancel());
+    });
     jobs.clear();
     groups.clear();
     releasingGroups.clear();
@@ -137,6 +142,9 @@ export const createReviewLigandController = ({
     ];
     unsubscribe = store.subscribe(() => {
       const state = store.getState();
+      if (state.snapshotReducers?.switchingSnapshotWithinProject || state.apiReducers.snapshotLoadingInProgress) {
+        jobs.forEach(job => job.focus?.abort());
+      }
       const next = state.apiReducers.target_on;
       const ownership = state.selectionReducers.review?.ligandGroups;
       const restored = ownership !== lastOwnership;
@@ -211,7 +219,8 @@ export const createReviewLigandController = ({
   const toggle = id => {
     const key = String(id);
     if (jobs.has(key)) return jobs.get(key).promise;
-    const job = { generation, receipts: new Set() };
+    const viewer = getViewer();
+    const job = { generation, receipts: new Set(), focus: viewer?.beginReviewFocus() };
     jobs.set(key, job);
     update(key, { pending: true, error: null });
     const current = () => {
@@ -280,7 +289,13 @@ export const createReviewLigandController = ({
       if (!observation) throw new Error('The ligand observation is unavailable.');
       const paths = ligandPaths(state, observation);
       const existing = paths.filter(path => path.object || path.selected || path.intent);
-      if (isReviewLigandVisible(state, observation) && !existing.some(path => path.intent?.display === false)) return;
+      if (isReviewLigandVisible(state, observation) && !existing.some(path => path.intent?.display === false)) {
+        if (!getReviewLigandName(state, { id: observation.id, observation })) {
+          const pending = existing.find(path => path.intent?.display && !path.intent.rendered);
+          if (pending) await enqueue(pending, observation, true);
+        }
+        return;
+      }
       // Reuse detached appearance settings, including a previous removal's cache. Never copy native handles/UUIDs.
       const cached = paths
         .map(path => path.object || state.nglReducers.objectsInViewStash?.[path.name])
@@ -332,7 +347,7 @@ export const createReviewLigandController = ({
     job.promise = Promise.resolve()
       .then(async () => {
         const state = current();
-        if (!getViewer()) throw new Error('The 3D viewer is not ready.');
+        if (!viewer) throw new Error('The 3D viewer is not ready.');
         const required = resolveGroup(state, id);
         if (!required.length) throw new Error('The design observation is unavailable.');
         const previous = groups.get(key) || new Set();
@@ -395,11 +410,31 @@ export const createReviewLigandController = ({
             `${failed.reason.message || failed.reason}${cleanupFailed ? ' Cleanup also failed; click to retry.' : ''}`
           );
         }
+        const latest = current();
+        if (
+          job.focus.signal.aborted ||
+          viewer !== getViewer() ||
+          latest.snapshotReducers?.switchingSnapshotWithinProject ||
+          latest.apiReducers.snapshotLoadingInProgress
+        )
+          return;
+        try {
+          const ligands = required.map(observation => {
+            const name = getReviewLigandName(latest, { id: observation.id, observation });
+            if (!name) throw new Error(`Ligand ${observation.code} is no longer ready.`);
+            return { name, sdf: latest.nglReducers.objectsInView[name].sdf_info };
+          });
+          viewer.centerReviewLigands(ligands);
+          store.dispatch(setNglOrientation(viewer.getOrientation(), VIEWS.MAJOR_VIEW));
+        } catch (error) {
+          update(key, { pending: false, focusFailed: true, error: error.message || String(error) });
+        }
       })
       .catch(error => {
         if (job.generation === generation) update(key, { pending: false, error: error.message || String(error) });
       })
       .finally(() => {
+        job.focus?.abort();
         if (jobs.get(key) === job) {
           jobs.delete(key);
           publishOwnership();

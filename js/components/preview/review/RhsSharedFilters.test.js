@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Provider } from 'react-redux';
+import { Provider, useDispatch, useSelector } from 'react-redux';
 import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { MemoryRouter } from 'react-router-dom';
@@ -31,11 +31,16 @@ import { RHS_REVIEW_VIEW_CONFIG, useRhsObservationResult } from './useRhsObserva
 import { ToastContext } from '../../toast';
 import apiReducers from '../../../reducers/api/apiReducers';
 import { constants as apiConstants } from '../../../reducers/api/constants';
-import { addQualityStatus } from '../../../reducers/api/actions';
+import { addQualityStatus, setTargetOn } from '../../../reducers/api/actions';
 import { DJANGO_CONTEXT } from '../../../utils/djangoContext';
+import { ReviewScoreProvider } from './ReviewScoreProvider';
+import { loadReviewScoreData } from './reviewDataApi';
+import { getReviewMetricId } from './reviewDataModel';
+import { SET_REVIEW_SETTINGS } from '../../../constants/reviewSettings';
 
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 7 } }));
 jest.mock('../../rdkit/RDKitContext', () => ({ useRDKit: () => ({ RDKitModule: null, loading: false }) }));
+jest.mock('./reviewDataApi', () => ({ loadReviewScoreData: jest.fn(async () => ({ definitions: [], records: [] })) }));
 jest.mock('@loschmidt/jsme-react', () => ({
   jsmeSetup: jest.fn(),
   Jsme: ({ smiles }) => <output aria-label="Structure editor">{smiles}</output>
@@ -81,11 +86,22 @@ const Navigator = () => {
     />
   );
 };
-const Workspace = ({ realNavigator }) => {
+const Workspace = ({ realNavigator, persistentOrdering }) => {
   const [orderingBySide, setOrdering] = useState({});
+  const savedOrdering = useSelector(state => state.selectionReducers.review.orderingBySide);
+  const dispatch = useDispatch();
+  const changeOrdering = (_side, value) =>
+    persistentOrdering
+      ? dispatch({
+          type: SET_REVIEW_SETTINGS,
+          settings: { orderingBySide: { ...savedOrdering, rhs: { ...savedOrdering.rhs, ...value } } }
+        })
+      : setOrdering({ rhs: value });
   return (
-    <ReviewContext.Provider value={{ orderingBySide, setOrdering: (_side, value) => setOrdering({ rhs: value }) }}>
-      <button onClick={() => setOrdering({ rhs: { ascending: false } })}>Reverse toolbar</button>
+    <ReviewContext.Provider
+      value={{ orderingBySide: persistentOrdering ? savedOrdering : orderingBySide, setOrdering: changeOrdering }}
+    >
+      <button onClick={() => changeOrdering('rhs', { ascending: false })}>Reverse toolbar</button>
       {realNavigator ? <PoseListRHS /> : <Navigator />}
       <ToastContext.Provider value={{ toastInfo: jest.fn() }}>
         <RhsReviewPanel />
@@ -94,13 +110,14 @@ const Workspace = ({ realNavigator }) => {
   );
 };
 
-const setup = (realNavigator = false, statuses = []) => {
+const setup = (realNavigator = false, statuses = [], scoreData = null) => {
   const observations = Array.from({ length: 80 }, (_, i) => ({
     id: i + 1,
     cmpd: i + 1,
     code: `uploaded-observation-${i + 1}`,
     virtual_name: `v${i + 1}a`,
     smiles: 'CC',
+    molecular_weight: scoreData ? 100 + (80 - i) : undefined,
     tags_set: [1]
   }));
   const api = {
@@ -132,7 +149,9 @@ const setup = (realNavigator = false, statuses = []) => {
     selectionReducers,
     previewReducers: combineReducers({ molecule }),
     apiReducers: (state = api, action) =>
-      action.type === apiConstants.ADD_QUALITY_STATUS ? apiReducers(state, action) : state,
+      [apiConstants.ADD_QUALITY_STATUS, apiConstants.SET_TARGET_ON].includes(action.type)
+        ? apiReducers(state, action)
+        : state,
     targetReducers: (state = { currentProject: {} }) => state,
     nglReducers,
     datasetsReducers: (state = { moleculeLists: { 10: observations } }) => state
@@ -144,13 +163,20 @@ const setup = (realNavigator = false, statuses = []) => {
     unifiedFilter: { detail: { value: 'LHS untouched' }, molecule: { smiles: 'N' } }
   };
   const store = legacy_createStore(reducer, initial, applyMiddleware(thunk));
+  if (scoreData) loadReviewScoreData.mockResolvedValueOnce(scoreData);
   render(
     <Provider store={store}>
       <ThemeProvider theme={getTheme()}>
         <MemoryRouter>
           <NglContext.Provider value={{ getNglView: () => null }}>
             <LoadingContext.Provider value={{ moleculesAndTagsAreLoading: false }}>
-              <Workspace realNavigator={realNavigator} />
+              {scoreData ? (
+                <ReviewScoreProvider>
+                  <Workspace realNavigator={realNavigator} persistentOrdering />
+                </ReviewScoreProvider>
+              ) : (
+                <Workspace realNavigator={realNavigator} />
+              )}
             </LoadingContext.Provider>
           </NglContext.Provider>
         </MemoryRouter>
@@ -196,6 +222,83 @@ const navigatorLabels = () =>
 const gradeButton = colour => screen.getByRole('button', { name: `Filter ${colour} main status` });
 
 describe('rhs navigator/review controlled filters', () => {
+  it('shares score and molecular-weight ordering across pagination while keeping card display overrides independent', async () => {
+    expect.hasAssertions();
+    await withLayout(async () => {
+      const definitions = [
+        { id: 1, result_property: 'Energy', data_type: 'float', unit: 'kcal/mol' },
+        { id: 2, result_property: 'Outcome', data_type: 'text' }
+      ];
+      const records = Array.from({ length: 80 }, (_, index) => ({
+        id: index + 1,
+        computed_set: 10,
+        site_observation: index + 1,
+        result_property: 1,
+        float_value: index === 79 ? null : -((index + 1) % 7)
+      }));
+      records.push({ id: 100, computed_set: 10, site_observation: 1, result_property: 2, text_value: 'accepted' });
+      const store = setup(true, [], { definitions, records });
+      const metric = getReviewMetricId({
+        source: { kind: 'computed-set', id: '10' },
+        property: '1',
+        dataType: 'float',
+        unit: 'kcal/mol'
+      });
+      const outcome = getReviewMetricId({
+        source: { kind: 'computed-set', id: '10' },
+        property: '2',
+        dataType: 'text',
+        unit: null
+      });
+      const first = () => within(screen.getByRole('listitem', { name: 'v1a', exact: true }));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Header score' })).toHaveValue(metric));
+      const scoreReads = loadReviewScoreData.mock.calls.length;
+      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('-1');
+      fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: metric } });
+      const scene = store.getState().nglReducers;
+      fireEvent.change(screen.getByRole('combobox', { name: 'Sort Review by' }), {
+        target: { value: `SCORE:${metric}` }
+      });
+      const ascendingIds = Array.from({ length: 79 }, (_, index) => index + 1)
+        .sort((a, b) => -(a % 7) + (b % 7) || a - b)
+        .concat(80);
+      expect(navigatorLabels()).toStrictEqual(ascendingIds.slice(0, 30).map(id => `v${id}a`));
+      expect(cardLabels()).toStrictEqual(ascendingIds.slice(0, 4).map(id => `v${id}a`));
+      expect(screen.queryByLabelText('Score for v1a')).not.toBeInTheDocument();
+      const visibleScore = screen.getByRole('combobox', { name: 'Score for v6a' });
+      fireEvent.change(visibleScore, { target: { value: metric } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Header score' }), { target: { value: outcome } });
+      expect(visibleScore).toHaveValue('');
+      expect(screen.getByLabelText('Score value for v6a')).toHaveTextContent('Unavailable');
+      expect(screen.getByRole('combobox', { name: 'Sort designs by' })).toHaveTextContent('Energy');
+      fireEvent.click(screen.getByRole('button', { name: 'Load next 30', exact: true }));
+      expect(navigatorLabels()).toStrictEqual(ascendingIds.slice(0, 60).map(id => `v${id}a`));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Ascending Review order' }));
+      const descendingIds = Array.from({ length: 79 }, (_, index) => index + 1)
+        .sort((a, b) => (a % 7) - (b % 7) || a - b)
+        .concat(80);
+      expect(navigatorLabels()).toStrictEqual(descendingIds.slice(0, 60).map(id => `v${id}a`));
+      fireEvent.change(screen.getByRole('combobox', { name: 'Sort Review by' }), {
+        target: { value: 'MOLECULAR_WEIGHT' }
+      });
+      await waitFor(() => expect(screen.queryByText('Calculating molecular weights…')).not.toBeInTheDocument());
+      expect(navigatorLabels()[0]).toBe('v1a');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Ascending Review order' }));
+      expect(navigatorLabels()[0]).toBe('v80a');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Ascending Review order' }));
+      expect(first().getByRole('combobox', { name: 'Score for v1a' })).toHaveValue('');
+      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('accepted');
+      fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: metric } });
+      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('-1');
+      fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: '' } });
+      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('accepted');
+      expect(store.getState().nglReducers).toBe(scene);
+      expect(store.getState().selectionReducers.unifiedFilter.detail).toStrictEqual({ value: 'LHS untouched' });
+      expect(store.getState().selectionReducers.review.scoreDisplay.overrides).toStrictEqual({});
+      expect(loadReviewScoreData.mock.calls).toHaveLength(scoreReads);
+    });
+  }, 60000);
+
   it('ignores a structure-search response from before snapshot restore even when the restored query is identical', async () => {
     expect.hasAssertions();
     await withLayout(async () => {
@@ -219,22 +322,39 @@ describe('rhs navigator/review controlled filters', () => {
     });
   });
 
-  it('opens and dismisses the DesignDB placeholder without changing grades, filters, selection, or viewer state', async () => {
+  it('previews the whole target with a single visible design and leaves the store untouched', async () => {
     expect.hasAssertions();
     await withLayout(async () => {
       const store = setup(false, gradeFixtures());
       fireEvent.click(gradeButton('green'));
       const before = store.getState();
-      fireEvent.click(screen.getByRole('button', { name: 'Push to DesignDB' }));
-      const dialog = screen.getByRole('dialog', { name: 'WARNING! Coming soon' });
-      fireEvent.click(within(dialog).getByRole('button', { name: 'YES', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      const dialog = screen.getByRole('dialog', { name: 'WARNING!' });
+      expect(dialog).toHaveAccessibleDescription(/all designs in this target.*80 designs loaded/);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
       expect(store.getState()).toBe(before);
-      fireEvent.click(within(dialog).getByRole('button', { name: 'NO', exact: true }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(store.getState()).toBe(before);
       expect(gradeButton('green')).toHaveAttribute('aria-pressed', 'true');
       expect(cardLabels()).toStrictEqual(['v1a']);
       expect(navigatorLabels()).toStrictEqual(['v1a']);
+    });
+  });
+
+  it('includes all designs with no matching cards and dismisses the preview when the target changes', async () => {
+    expect.hasAssertions();
+    await withLayout(async () => {
+      const store = setup();
+      act(() => store.dispatch(setSearchStringOfHitNavigator('missing', 'rhs')));
+      expect(screen.getByText('No designs to review.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      expect(screen.getByRole('dialog', { name: 'WARNING!' })).toHaveAccessibleDescription(
+        /all designs in this target.*80 designs loaded/
+      );
+      act(() => store.dispatch(setTargetOn(2)));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
     });
   });
 
@@ -358,8 +478,8 @@ describe('rhs navigator/review controlled filters', () => {
         fireEvent.click(gradeButton('green'));
         expect(cardLabels()).toStrictEqual(['v1a']);
         expect(navigatorLabels()).toStrictEqual(['v1a']);
-        expect(screen.getByRole('button', { name: 'Set green main status for v1a' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Push to DesignDB' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Select green personal grade for v1a' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
         expect(store.getState().apiReducers.quality_statuses).toBe(statuses);
       } finally {
         Object.keys(DJANGO_CONTEXT).forEach(key => delete DJANGO_CONTEXT[key]);
@@ -403,7 +523,7 @@ describe('rhs navigator/review controlled filters', () => {
       act(() => store.dispatch(deleteNglObject(ligand)));
       expect(screen.getByText('No designs to review.')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Review', exact: true })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Push to DesignDB' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Show all', exact: true })).toBeEnabled();
       expect(store.getState().nglReducers.objectsInView[protein.name]).toBeDefined();
       fireEvent.click(screen.getByRole('button', { name: 'Show all', exact: true }));

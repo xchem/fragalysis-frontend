@@ -103,6 +103,31 @@ export class ViewerAdapter {
     return notImplemented('centerOnObjects');
   }
 
+  // Own the camera from the picture click through ligand readiness. A newer camera
+  // action or manual input relinquishes only the focus; structure loads still finish.
+  beginReviewFocus() {
+    this.reviewFocus?.abort();
+    const request = new AbortController();
+    this.reviewFocus = request;
+    const canvas = this.getRendererElement();
+    const events = ['pointerdown', 'wheel', 'keydown'];
+    const interrupt = () => request.abort();
+    events.forEach(event => canvas?.addEventListener?.(event, interrupt, true));
+    request.signal.addEventListener(
+      'abort',
+      () => {
+        events.forEach(event => canvas?.removeEventListener?.(event, interrupt, true));
+        if (this.reviewFocus === request) this.reviewFocus = null;
+      },
+      { once: true }
+    );
+    return request;
+  }
+
+  centerReviewLigands() {
+    return notImplemented('centerReviewLigands');
+  }
+
   setOrientation() {
     return notImplemented('setOrientation');
   }

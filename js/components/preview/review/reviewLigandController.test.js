@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
@@ -34,6 +34,7 @@ jest.mock('../../../utils/api', () => ({ api: jest.fn(), METHOD: { GET: 'get', P
 
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 7 } }));
 jest.mock('../../rdkit/RDKitContext', () => ({ useRDKit: () => ({ RDKitModule: null, loading: false }) }));
+jest.mock('./reviewDataApi', () => ({ loadReviewScoreData: jest.fn(async () => ({ definitions: [], records: [] })) }));
 jest.mock('../../../viewer/qualityInformation', () => ({ readQualityInformation: () => () => null }));
 jest.mock('../../nglView/generatingObjects', () => ({
   ...jest.requireActual('../../nglView/generatingObjects'),
@@ -119,11 +120,15 @@ const setup = (panel = false, options = {}) => {
   };
   initial.datasetsReducers = {
     ...initial.datasetsReducers,
+    // Dataset ligand acknowledgements update this map in place. Give each test store its own map.
+    ligandLists: {},
     moleculeLists: options.moleculeLists || { 10: [1, '2'], 20: [observations[2]] }
   };
   initial.previewReducers.molecule.imageCache = { 1: '<svg />', 2: '<svg />', 3: '<svg />' };
   const store = legacy_createStore(reducer, initial, applyMiddleware(thunk));
   const runtime = new NativeRuntime();
+  jest.spyOn(runtime, 'getRendererElement').mockReturnValue(document.createElement('canvas'));
+  jest.spyOn(runtime, 'centerReviewLigands').mockImplementation(() => {});
   jest.spyOn(runtime, 'getOrientation').mockImplementation(() => null);
   jest.spyOn(runtime, 'setOrientation').mockImplementation(() => null);
   jest.spyOn(runtime, 'centerOn').mockImplementation(() => null);
@@ -197,6 +202,115 @@ const groupOptions = {
 };
 
 describe('review ligand rendering through the application queues', () => {
+  it('uses miniature actions independently while two design groups share inspirations and single-ligand focus', async () => {
+    expect.hasAssertions();
+    const observer = global.ResizeObserver;
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    const bounds = jest
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 1000, height: 620 });
+    const test = setup(true, groupOptions);
+    const first = within(screen.getByRole('listitem', { name: 'v1', exact: true }));
+    const second = within(screen.getByRole('listitem', { name: 'v2', exact: true }));
+    const before = test.store.getState().selectionReducers;
+    try {
+      expect(first.getByRole('textbox', { name: 'Comments for v1' })).toBeEnabled();
+      expect(first.getByRole('button', { name: 'Save comment' })).toBeDisabled();
+      expect(first.getByText('No scores available')).toBeInTheDocument();
+      expect(first.getByText('Inspiration 999 unavailable')).toBeInTheDocument();
+      expect(first.getByRole('button', { name: 'Center on ligand for x12' })).toBeDisabled();
+      fireEvent.click(first.getByRole('button', { name: 'Show ligand for x12' }));
+      await waitFor(() => expect(first.getByRole('button', { name: 'Hide ligand for x12' })).toBeEnabled());
+      expect([...test.runtime.resources.keys()]).toStrictEqual(['x12_LIGAND']);
+      fireEvent.click(first.getByRole('button', { name: 'Show ligand for v1' }));
+      await waitFor(() => expect(first.getByRole('button', { name: 'Hide ligand for v1' })).toBeEnabled());
+      fireEvent.click(second.getByRole('button', { name: 'Show ligand for v2' }));
+      await waitFor(() => expect(second.getByRole('button', { name: 'Hide ligand for v2' })).toBeEnabled());
+      expect(test.runtime.loads.filter(load => load.target.name === 'x11_LIGAND')).toHaveLength(1);
+      await act(async () => {
+        fireEvent.click(first.getByRole('button', { name: 'Center on ligand for x12' }));
+      });
+      expect(test.runtime.centerOn).toHaveBeenCalledWith(test.runtime.resources.get('x12_LIGAND'));
+      fireEvent.click(first.getByRole('button', { name: 'Hide ligand for v1' }));
+      await waitFor(() => expect(first.getByRole('button', { name: 'Show ligand for v1' })).toBeEnabled());
+      expect(test.runtime.resources.has('x11_LIGAND')).toBe(true);
+      expect(test.runtime.resources.has('x12_LIGAND')).toBe(true);
+      fireEvent.click(second.getByRole('button', { name: 'Hide ligand for v2' }));
+      await waitFor(() => expect(second.getByRole('button', { name: 'Show ligand for v2' })).toBeEnabled());
+      expect([...test.runtime.resources.keys()]).toStrictEqual(['x12_LIGAND']);
+      fireEvent.click(first.getByRole('button', { name: 'Hide ligand for x12' }));
+      await waitFor(() => expect(first.getByRole('button', { name: 'Show ligand for x12' })).toBeEnabled());
+      expect(test.runtime.resources.size).toBe(0);
+      expect(first.getByRole('button', { name: 'Center on ligand for x12' })).toBeDisabled();
+      expect(test.store.getState().selectionReducers.moleculeAllSelection).toBe(before.moleculeAllSelection);
+      expect(test.store.getState().selectionReducers.proteinList).toBe(before.proteinList);
+      expect(test.runtime.loads.every(load => !load.center)).toBe(true);
+    } finally {
+      test.finish();
+
+      bounds.mockRestore();
+      global.ResizeObserver = observer;
+    }
+  }, 15000);
+
+  it('waits for miniature native readiness, reports failure and permits retry without acquiring a design group', async () => {
+    expect.hasAssertions();
+    const observer = global.ResizeObserver;
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    const bounds = jest
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 1000, height: 620 });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const test = setup(true, groupOptions);
+    const first = within(screen.getByRole('listitem', { name: 'v1', exact: true }));
+    const gate = deferred();
+
+    test.runtime.loadGates.set('x12_LIGAND', gate);
+
+    try {
+      jest.spyOn(test.runtime, 'loadObject').mockRejectedValueOnce(new Error('miniature rendering failed'));
+      fireEvent.click(first.getByRole('button', { name: 'Show ligand for x12' }));
+      await waitFor(() => expect(first.getByRole('alert')).toHaveAttribute('title', 'miniature rendering failed'));
+      fireEvent.click(first.getByRole('button', { name: 'Show ligand for x12' }));
+      expect(first.getByRole('button', { name: 'Show ligand for x12' })).toBeDisabled();
+      expect(first.getByRole('button', { name: 'Center on ligand for x12' })).toBeDisabled();
+      await act(async () => {
+        gate.resolve();
+      });
+      await waitFor(() => expect(first.getByRole('button', { name: 'Hide ligand for x12' })).toBeEnabled());
+      expect(first.getByRole('button', { name: 'Center on ligand for x12' })).toBeEnabled();
+      expect(test.runtime.resources.has('v1_LIGAND')).toBe(false);
+      expect(test.store.getState().selectionReducers.review.ligandGroups.groups).toStrictEqual([]);
+      expect(test.runtime.centerOn).not.toHaveBeenCalled();
+      jest.spyOn(test.runtime, 'removeObjects').mockRejectedValueOnce(new Error('miniature disposal failed'));
+      fireEvent.click(first.getByRole('button', { name: 'Hide ligand for x12' }));
+      await waitFor(() => expect(first.getByRole('alert')).toHaveAttribute('title', 'miniature disposal failed'));
+      await act(async () => {
+        test.setPanelVisible(false);
+      });
+      await act(async () => {
+        test.setPanelVisible(true);
+      });
+      const reopened = within(screen.getByRole('listitem', { name: 'v1', exact: true }));
+      expect(reopened.getByRole('alert')).toHaveAttribute('title', 'miniature disposal failed');
+      fireEvent.click(reopened.getByRole('button', { name: 'Hide ligand for x12' }));
+      await waitFor(() => expect(reopened.getByRole('button', { name: 'Show ligand for x12' })).toBeEnabled());
+      expect(test.runtime.resources.has('x12_LIGAND')).toBe(false);
+    } finally {
+      test.finish();
+
+      bounds.mockRestore();
+      log.mockRestore();
+      global.ResizeObserver = observer;
+    }
+  }, 15000);
+
   it('removes a dataset-only design when the destination snapshot omits that dataset, awaiting native disposal', async () => {
     expect.hasAssertions();
     const test = setup();
@@ -305,12 +419,70 @@ describe('review ligand rendering through the application queues', () => {
       expect(test.controller.getSnapshot()).toStrictEqual({});
       expect(test.store.getState().selectionReducers.review.ligandGroups).toStrictEqual({ groups: [], members: [] });
       expect(selectActiveRhsObservationIds(test.store.getState())).toStrictEqual([]);
+      expect(test.runtime.centerReviewLigands).not.toHaveBeenCalled();
     } finally {
       gate.resolve();
 
       test.finish();
 
       api.mockReset();
+    }
+  });
+
+  it.each(['pointerdown', 'wheel', 'keydown'])(
+    'honors %s during loading without losing the completed group',
+    async event => {
+      expect.hasAssertions();
+      const test = setup(false, groupOptions);
+      const gate = deferred();
+
+      test.runtime.loadGates.set('x12_LIGAND', gate);
+
+      try {
+        let pending;
+        await act(async () => {
+          pending = test.controller.toggle(1);
+        });
+
+        test.runtime.getRendererElement().dispatchEvent(new Event(event));
+
+        await act(async () => {
+          gate.resolve();
+          await pending;
+        });
+        expect(test.runtime.resources.size).toBe(3);
+        expect(test.runtime.centerReviewLigands).not.toHaveBeenCalled();
+        expect(test.controller.getSnapshot()['1'].error).toBeNull();
+      } finally {
+        gate.resolve();
+
+        test.finish();
+      }
+    }
+  );
+
+  it('keeps loaded resources and reports a separate focus failure, then removes the group normally', async () => {
+    expect.hasAssertions();
+    const test = setup(false, groupOptions);
+
+    test.runtime.centerReviewLigands.mockImplementationOnce(() => {
+      throw new Error('Unknown atomic mass');
+    });
+
+    try {
+      await run(test.controller, 1);
+      expect(test.controller.getSnapshot()['1']).toStrictEqual({
+        pending: false,
+        focusFailed: true,
+        error: 'Unknown atomic mass'
+      });
+      expect(test.runtime.resources.size).toBe(3);
+      expect(test.runtime.removals).toStrictEqual([]);
+      await run(test.controller, 1);
+      expect(test.runtime.resources.size).toBe(0);
+      expect(test.runtime.centerReviewLigands).toHaveBeenCalledTimes(1);
+    } finally {
+      test.finish();
     }
   });
 
@@ -354,6 +526,7 @@ describe('review ligand rendering through the application queues', () => {
       });
       expect(test.runtime.resources.size).toBe(3);
       expect(test.runtime.loads.filter(load => load.target.name === 'v1_LIGAND')).toHaveLength(1);
+      expect(test.runtime.centerReviewLigands).toHaveBeenCalledTimes(2);
       await act(async () => {
         test.setPanelVisible(false);
 
@@ -370,7 +543,7 @@ describe('review ligand rendering through the application queues', () => {
       bounds.mockRestore();
       global.ResizeObserver = observer;
     }
-  });
+  }, 15000);
 
   it('releases a dataset-only design and its acquired inspiration while retaining an independently loaded dataset copy', async () => {
     expect.hasAssertions();
@@ -395,6 +568,40 @@ describe('review ligand rendering through the application queues', () => {
       await run(test.controller, 3);
       expect([...test.runtime.resources.keys()]).toStrictEqual(['x11_LIGAND_10']);
       expect(test.store.getState().datasetsReducers.ligandLists['20']).toStrictEqual([]);
+    } finally {
+      test.finish();
+    }
+  });
+
+  it('counts an inspiration displayed on both paths only once when focusing a dataset-only design', async () => {
+    expect.hasAssertions();
+    const test = setup(false, {
+      ...groupOptions,
+      moleculeLists: { 10: [11], 20: [{ ...observations[2], computed_inspirations: [11, 11] }] }
+    });
+    try {
+      await act(async () => {
+        test.store.dispatch(addLigand(test.runtime, inspirations[0], undefined, false));
+      });
+      await act(async () => {
+        test.store.dispatch(
+          appendToBeDisplayedListForDataset('10', {
+            id: 11,
+            datasetID: '10',
+            type: 'LIGAND',
+            display: true,
+            center: false
+          })
+        );
+      });
+      expect([...test.runtime.resources.keys()].sort()).toStrictEqual(['x11_LIGAND', 'x11_LIGAND_10']);
+      await run(test.controller, 3);
+      expect(test.runtime.centerReviewLigands.mock.calls[0][0].map(record => record.name)).toStrictEqual([
+        'v3_LIGAND_20',
+        'x11_LIGAND'
+      ]);
+      await run(test.controller, 3);
+      expect([...test.runtime.resources.keys()].sort()).toStrictEqual(['x11_LIGAND', 'x11_LIGAND_10']);
     } finally {
       test.finish();
     }
@@ -434,7 +641,7 @@ describe('review ligand rendering through the application queues', () => {
     }
   });
 
-  it('loads shared inspiration groups once, releases only the last owner, and preserves camera and other controls', async () => {
+  it('focuses only the latest fully ready group, retains shared inspirations and leaves removals camera-neutral', async () => {
     expect.hasAssertions();
     const test = setup(false, groupOptions);
     const gate = deferred();
@@ -454,11 +661,17 @@ describe('review ligand rendering through the application queues', () => {
       expect(test.runtime.resources.has('v2_LIGAND')).toBe(true);
       expect(test.controller.getSnapshot()['1'].pending).toBe(true);
       expect(test.controller.getSnapshot()['2'].pending).toBe(true);
+      expect(test.runtime.centerReviewLigands).not.toHaveBeenCalled();
       await act(async () => {
         gate.resolve();
         await Promise.all([first, second]);
       });
       expect(test.runtime.resources.size).toBe(5);
+      expect(test.runtime.centerReviewLigands.mock.calls[0][0].map(item => item.name)).toStrictEqual([
+        'v2_LIGAND',
+        'x11_LIGAND',
+        'x13_LIGAND'
+      ]);
       expect(test.controller.getSnapshot()['1'].error).toBeNull();
       await run(test.controller, 1);
       expect([...test.runtime.resources.keys()].sort()).toStrictEqual(['v2_LIGAND', 'x11_LIGAND', 'x13_LIGAND']);
@@ -469,7 +682,8 @@ describe('review ligand rendering through the application queues', () => {
       expect(test.store.getState().selectionReducers.vectorOnList).toBe(before.vectorOnList);
       expect(test.runtime.loads.every(load => !load.center)).toBe(true);
       expect(test.runtime.centerOn).not.toHaveBeenCalled();
-      expect(test.runtime.getOrientation).not.toHaveBeenCalled();
+      expect(test.runtime.centerReviewLigands).toHaveBeenCalledTimes(1);
+      expect(test.runtime.getOrientation).toHaveBeenCalledTimes(1);
       expect(() => JSON.stringify(test.store.getState())).not.toThrow();
     } finally {
       test.finish();
@@ -672,6 +886,7 @@ describe('review ligand rendering through the application queues', () => {
         gate.resolve();
       });
       expect(test.runtime.removals).toHaveLength(0);
+      expect(test.runtime.centerReviewLigands).not.toHaveBeenCalled();
     } finally {
       test.finish();
     }
@@ -702,7 +917,7 @@ describe('review ligand rendering through the application queues', () => {
 
         test.runtime.centerOn.mockImplementationOnce(() => centering.promise);
 
-        test.runtime.getOrientation.mockReturnValue(orientation);
+        test.runtime.getOrientation.mockClear().mockReturnValue(orientation);
 
         await act(async () => {
           fireEvent.click(button);
@@ -789,7 +1004,7 @@ describe('review ligand rendering through the application queues', () => {
       expect(store.getState().selectionReducers.moleculeAllSelection).toBe(originalSelection);
       expect(store.getState().selectionReducers.proteinList).toStrictEqual([99]);
       expect(store.getState().selectionReducers.vectorOnList).toStrictEqual([99]);
-      expect(runtime.getOrientation).not.toHaveBeenCalled();
+      expect(runtime.getOrientation).toHaveBeenCalledTimes(1);
       expect(runtime.setOrientation).not.toHaveBeenCalled();
       expect(runtime.centerOn).not.toHaveBeenCalled();
     } finally {

@@ -1,17 +1,65 @@
 import { useCallback, useMemo } from 'react';
-import { useSelector } from 'react-redux';
-import { createPoseListComparator, DEFAULT_POSE_LIST_SORTING } from '../molecule/utils/poseListData';
+import { useDispatch, useSelector } from 'react-redux';
+import { DEFAULT_POSE_LIST_SORTING } from '../molecule/utils/poseListData';
 import { useReview } from './ReviewContext';
+import { useReviewScores } from './ReviewScoreContext';
+import { createReviewComparator, reviewMetricOptions, REVIEW_BASE_SORT_OPTIONS } from './reviewOrdering';
+import { REVIEW_SCORE_SORT_PREFIX } from '../../../constants/reviewSettings';
+import { selectRhsTableState } from './rhsObservationResult';
+import { setUnifiedFilterItem } from '../../../reducers/selection/actions';
+
+const EMPTY = [];
 
 export const useRhsObservationOrdering = () => {
   const review = useReview();
+  const scores = useReviewScores();
+  const definitions = scores?.scoreDefinitions || EMPTY;
+  const byId = scores?.byId;
+  const molecularWeights = scores?.molecularWeights;
+  const dispatch = useDispatch();
   const enabled = !!review;
   const ordering = review?.orderingBySide?.rhs;
   const setOrdering = review?.setOrdering;
   const tags = useSelector(state => state.apiReducers.tagList);
   const categories = useSelector(state => state.apiReducers.categoryList);
-  const value = useMemo(() => ({ ...DEFAULT_POSE_LIST_SORTING, ...ordering }), [ordering]);
-  const onChange = useCallback(changes => setOrdering?.('rhs', changes), [setOrdering]);
-  const compare = useMemo(() => createPoseListComparator(value, tags, categories), [value, tags, categories]);
-  return useMemo(() => (enabled ? { value, onChange, compare } : undefined), [enabled, value, onChange, compare]);
+  const table = useSelector(selectRhsTableState);
+  const columnSorting = Object.values(table.sortings || {}).some(setting => setting?.enabled);
+  const base = useMemo(() => ({ ...DEFAULT_POSE_LIST_SORTING, ...ordering }), [ordering]);
+  const value = useMemo(() => (columnSorting ? { ...base, sortOption: 'TABLE_COLUMNS' } : base), [base, columnSorting]);
+  const options = useMemo(() => {
+    const result = [
+      ...REVIEW_BASE_SORT_OPTIONS,
+      ...reviewMetricOptions(definitions)
+        .filter(definition => definition.type === 'number')
+        .map(definition => ({ value: REVIEW_SCORE_SORT_PREFIX + definition.id, title: definition.title }))
+    ];
+    if (!result.some(option => option.value === base.sortOption))
+      result.push({ value: base.sortOption, title: 'Unavailable score', disabled: true });
+    if (columnSorting) result.push({ value: 'TABLE_COLUMNS', title: 'Table columns', disabled: true });
+    return result;
+  }, [definitions, base.sortOption, columnSorting]);
+  const onChange = useCallback(
+    changes => {
+      if (changes.sortOption === 'TABLE_COLUMNS') return;
+      dispatch((dispatch, getState) => {
+        const current = selectRhsTableState(getState());
+        if (Object.keys(current.sortings || {}).length)
+          dispatch(setUnifiedFilterItem('rhs', { ...current, sortings: {} }));
+      });
+      setOrdering?.('rhs', changes);
+    },
+    [dispatch, setOrdering]
+  );
+  const compare = useMemo(
+    () => createReviewComparator(base, tags, categories, { byId, scoreDefinitions: definitions }, molecularWeights),
+    [base, tags, categories, byId, definitions, molecularWeights]
+  );
+  return useMemo(() => (enabled ? { value, onChange, compare, options, columnSorting } : undefined), [
+    enabled,
+    value,
+    onChange,
+    compare,
+    options,
+    columnSorting
+  ]);
 };

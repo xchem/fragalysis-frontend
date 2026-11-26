@@ -392,5 +392,9 @@ export const mergeSnapshotStateWithCurrentData = (currentState, snapshotState) =
   // Missing per-side settings in old/partial snapshots must never inherit the preceding Review configuration.
   merged.selectionReducers.review = normalizedSnapshotState.selectionReducers.review;
   merged.selectionReducers.unifiedFilter.rhs = normalizedSnapshotState.selectionReducers.unifiedFilter.rhs;
+  if (merged.previewReducers?.molecule) {
+    const search = normalizedSnapshotState.previewReducers?.molecule?.searchStringRHS;
+    merged.previewReducers.molecule.searchStringRHS = typeof search === 'string' ? search : '';
+  }
   return merged;
 };

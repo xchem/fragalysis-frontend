@@ -38,6 +38,11 @@ const rootReducer = (state, action) => {
     selection.unifiedFilter.rhs.resetVersion = (state?.selectionReducers?.unifiedFilter?.rhs?.resetVersion || 0) + 1;
     return {
       ...action.newState,
+      // Quality history comes from the live server feed, including when opening a legacy INIT snapshot.
+      apiReducers: {
+        ...(action.newState.apiReducers ?? apiReducers(undefined, action)),
+        quality_statuses: state?.apiReducers?.quality_statuses ?? []
+      },
       selectionReducers: {
         ...selection,
         reviewRevision: (state?.selectionReducers?.reviewRevision || 0) + 1,

@@ -1,6 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { makeStyles, useTheme } from '../../../ui/styles';
 import { ReviewCard, REVIEW_CARD_HEIGHT, REVIEW_CARD_WIDTH } from './ReviewCard';
+import { useReview } from './ReviewContext';
 
 const OVERSCAN_ROWS = 1;
 const useStyles = makeStyles({
@@ -21,19 +22,24 @@ const useStyles = makeStyles({
   }
 });
 
-export const ReviewGrid = ({ items, renderImage, renderActions, renderDetails }) => {
+export const ReviewGrid = ({ items, renderHeading, renderImage, renderActions, renderDetails, scale = 1 }) => {
   const classes = useStyles();
   const theme = useTheme();
+  const reportViewport = useReview()?.reportViewport;
   const viewportRef = useRef(null);
+  const previousLayout = useRef(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0, top: 0 });
   const gap = Number.parseFloat(theme.spacing(2));
   const stride = REVIEW_CARD_HEIGHT + gap;
-  const columns = Math.max(1, Math.floor((viewport.width + gap) / (REVIEW_CARD_WIDTH + gap)));
+  // The scroll viewport is outside the zoomed list. Lay out and virtualize rows in the list's coordinates.
+  const width = viewport.width / scale;
+  const height = viewport.height / scale;
+  const columns = Math.max(1, Math.floor((width + gap) / (REVIEW_CARD_WIDTH + gap)));
   const rows = Math.ceil(items.length / columns);
   const totalHeight = Math.max(0, rows * stride - gap);
-  const top = Math.min(viewport.top, Math.max(0, totalHeight - viewport.height));
+  const top = Math.min(viewport.top / scale, Math.max(0, totalHeight - height));
   const firstRow = Math.max(0, Math.floor(top / stride) - OVERSCAN_ROWS);
-  const endRow = Math.min(rows, Math.ceil((top + viewport.height) / stride) + OVERSCAN_ROWS);
+  const endRow = Math.min(rows, Math.ceil((top + height) / stride) + OVERSCAN_ROWS);
   const start = firstRow * columns;
   const end = viewport.width && viewport.height ? endRow * columns : 0;
   const orderKey = useMemo(() => JSON.stringify(items.map(item => item.id)), [items]);
@@ -50,7 +56,8 @@ export const ReviewGrid = ({ items, renderImage, renderActions, renderDetails })
     setViewport(previous =>
       previous.width === next.width && previous.height === next.height && previous.top === next.top ? previous : next
     );
-  }, []);
+    reportViewport?.(next.height, REVIEW_CARD_HEIGHT);
+  }, [reportViewport]);
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(measure);
@@ -59,11 +66,21 @@ export const ReviewGrid = ({ items, renderImage, renderActions, renderDetails })
     return () => observer.disconnect();
   }, [measure]);
 
-  // Filtering/reordering starts at the beginning, including when the old scroll offset exceeds the new result.
   useLayoutEffect(() => {
-    viewportRef.current.scrollTop = 0;
-    measure();
-  }, [orderKey, measure]);
+    const previous = previousLayout.current;
+    previousLayout.current = { orderKey, scale, columns };
+    if (!previous || previous.orderKey !== orderKey) {
+      viewportRef.current.scrollTop = 0;
+      measure();
+    } else if (previous.scale !== scale) {
+      // Keep the first visible observation in view as its row and size change.
+      const oldRow = viewport.top / (stride * previous.scale);
+      const firstItem = Math.floor(oldRow) * previous.columns;
+      const newRow = Math.floor(firstItem / columns);
+      viewportRef.current.scrollTop = (newRow + (oldRow % 1)) * stride * scale;
+      measure();
+    }
+  }, [orderKey, scale, columns, stride, viewport.top, measure]);
 
   return (
     <div
@@ -74,7 +91,12 @@ export const ReviewGrid = ({ items, renderImage, renderActions, renderDetails })
       tabIndex={0}
       onScroll={measure}
     >
-      <div role="list" aria-label="Review observations" className={classes.list} style={{ height: totalHeight }}>
+      <div
+        role="list"
+        aria-label="Review observations"
+        className={classes.list}
+        style={{ height: totalHeight, zoom: scale }}
+      >
         <div
           role="presentation"
           className={classes.grid}
@@ -89,6 +111,7 @@ export const ReviewGrid = ({ items, renderImage, renderActions, renderDetails })
             <ReviewCard
               key={item.id}
               label={item.label}
+              heading={renderHeading?.(item)}
               image={renderImage(item)}
               actions={renderActions?.(item)}
               details={renderDetails?.(item)}

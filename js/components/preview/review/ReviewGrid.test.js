@@ -3,11 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ThemeProvider } from '../../../ui/styles';
 import { getTheme } from '../../../theme';
 import { ReviewGrid } from './ReviewGrid';
+import { ReviewContext } from './ReviewContext';
 
 const items = Array.from({ length: 10000 }, (_value, id) => ({ id, label: `v${id}` }));
-const themedGrid = (data, renderImage) => (
+const themedGrid = (data, renderImage, reportViewport, scale) => (
   <ThemeProvider theme={getTheme()}>
-    <ReviewGrid items={data} renderImage={renderImage} />
+    <ReviewContext.Provider value={{ reportViewport }}>
+      <ReviewGrid items={data} renderImage={renderImage} scale={scale} />
+    </ReviewContext.Provider>
   </ThemeProvider>
 );
 
@@ -51,20 +54,22 @@ describe('responsive virtual review grid', () => {
     expect.hasAssertions();
     withViewport(() => {
       const renderImage = jest.fn(item => <span>Image {item.label}</span>);
-      render(themedGrid(items, renderImage));
+      const reportViewport = jest.fn();
+      render(themedGrid(items, renderImage, reportViewport));
       const viewport = screen.getByRole('region', { name: 'Review thumbnails' });
-      expect(labels()).toStrictEqual(['v0', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8']);
-      expect(renderImage).toHaveBeenCalledTimes(9);
+      expect(labels()).toStrictEqual(['v0', 'v1']);
+      expect(renderImage).toHaveBeenCalledTimes(2);
+      expect(reportViewport).toHaveBeenLastCalledWith(448, 540);
       expect(screen.queryByText('Image v100')).not.toBeInTheDocument();
       fireEvent.scroll(viewport, { target: { scrollTop: 26000 } });
       expect(screen.queryByText('Image v0')).not.toBeInTheDocument();
-      expect(screen.getByRole('listitem', { name: 'v300', exact: true })).toHaveAttribute('aria-posinset', '301');
-      expect(screen.getAllByRole('listitem')).toHaveLength(12);
+      expect(screen.getByRole('listitem', { name: 'v47', exact: true })).toHaveAttribute('aria-posinset', '48');
+      expect(screen.getAllByRole('listitem')).toHaveLength(4);
       expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('aria-setsize', '10000');
       const totalHeight = Number.parseFloat(screen.getByRole('list').style.height);
       fireEvent.scroll(viewport, { target: { scrollTop: totalHeight - 448 } });
       expect(screen.getByRole('listitem', { name: 'v9999', exact: true })).toBeInTheDocument();
-      expect(screen.getAllByRole('listitem').length).toBeLessThanOrEqual(12);
+      expect(screen.getAllByRole('listitem').length).toBeLessThanOrEqual(4);
       fireEvent.scroll(viewport, { target: { scrollTop: 0 } });
       expect(labels()[0]).toBe('v0');
       expect(screen.queryByRole('button', { name: 'Show more observations' })).not.toBeInTheDocument();
@@ -76,13 +81,37 @@ describe('responsive virtual review grid', () => {
     withViewport(({ resize }) => {
       render(themedGrid(items, () => null));
       resize(850, 672);
-      expect(screen.getAllByRole('listitem')).toHaveLength(16);
-      expect(screen.getByRole('presentation').style.gridTemplateColumns).toBe('repeat(4, minmax(0, 200px))');
+      expect(screen.getAllByRole('listitem')).toHaveLength(6);
+      expect(screen.getByRole('presentation').style.gridTemplateColumns).toBe('repeat(2, minmax(0, 360px))');
+      expect(screen.getByRole('presentation').style.gridAutoRows).toBe('540px');
       resize(150, 224);
       expect(labels()).toStrictEqual(['v0', 'v1']);
-      expect(screen.getByRole('presentation').style.gridTemplateColumns).toBe('repeat(1, minmax(0, 200px))');
+      expect(screen.getByRole('presentation').style.gridTemplateColumns).toBe('repeat(1, minmax(0, 360px))');
       resize(640, 448);
-      expect(labels()).toHaveLength(9);
+      expect(labels()).toHaveLength(2);
+    });
+  });
+
+  it('fits more columns and virtualizes through the last scaled row at the same pane height', () => {
+    expect.hasAssertions();
+    withViewport(() => {
+      const renderImage = () => null;
+      const reportViewport = jest.fn();
+      const view = render(themedGrid(items, renderImage, reportViewport));
+      const viewport = screen.getByRole('region', { name: 'Review thumbnails' });
+      fireEvent.scroll(viewport, { target: { scrollTop: 60 * 556 } });
+      view.rerender(themedGrid(items, renderImage, reportViewport, 0.5));
+      expect(viewport.scrollTop).toBe(20 * 278);
+      expect(screen.getByRole('listitem', { name: 'v60' })).toBeInTheDocument();
+      fireEvent.scroll(viewport, { target: { scrollTop: 0 } });
+      expect(screen.getByRole('presentation').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 360px))');
+      expect(screen.getAllByRole('listitem')).toHaveLength(9);
+      fireEvent.scroll(viewport, { target: { scrollTop: 5560 } });
+      expect(labels()[0]).toBe('v57');
+      const scrollHeight = Number.parseFloat(screen.getByRole('list').style.height) * 0.5;
+      fireEvent.scroll(viewport, { target: { scrollTop: scrollHeight - 448 } });
+      expect(labels().at(-1)).toBe('v9999');
+      expect(reportViewport).toHaveBeenLastCalledWith(448, 540);
     });
   });
 

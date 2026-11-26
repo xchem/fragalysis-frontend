@@ -33,6 +33,26 @@ permission. A general request to fix a nearby bug is not implicit permission to 
 - Do not assume that all state must be replaced immutably in one operation. Snapshot switching is the major deliberate
   exception described below. Mutation of _live_ Redux state is still not generally authorized.
 
+## Plans and implementation records
+
+- For staged feature work, create or maintain a Markdown implementation plan under `docs/`. Reuse the relevant
+  existing plan when continuing its stages. For a substantially revised specification, link a new revision plan to
+  the earlier plan and preserve the earlier implementation and verification history.
+- Record the source requirements, clarified user decisions, proposed defaults, open questions, dependencies, and
+  deferred/Coming soon features separately. Do not present a proposed default as an agreed requirement. Record any
+  behaviour-specific permission to change a preservation contract, including its exact scope.
+- Divide the work into runnable, reviewable stages. For each stage, state its deliverable, dependencies, relevant
+  automated verification, and a few concrete manual checks the user can perform when that stage is finished.
+- Update the plan after every implemented stage or material follow-up fix, in the same task. Document what actually
+  changed, the affected code paths, relevant implementation decisions and deviations, and remaining work. Do not
+  replace completed history with the intended future implementation.
+- Record testing actually performed: commands or procedures, results, meaningful counts/evidence, and limitations.
+  Distinguish automated tests, agent browser checks, and user acceptance. Mark checks PASS, FAIL, or NOT RUN with a
+  reason; an unexecuted manual checklist is not a passing result. Record unavailable fixtures and existing warnings.
+- End each implemented-stage report with a short set of recommended manual checks and a link to the updated plan.
+  Keep user acceptance pending until the user reports it. Documentation-only planning does not require an application
+  build; use the verification rules below when application code changes.
+
 ## Application shape
 
 - This repository builds the React bundle consumed by Fragalysis' Django application. It has no usable standalone
@@ -170,7 +190,9 @@ that path with the in-place user switch merely because both ultimately load snap
   its ligand explicitly. Keep coordinate-preserving MOL/SDF loading, thin RHS ligand bonds, and ligand-fit scaling.
   Earlier parity notes describing hit-protein/artefact ligand merging predate this behavior.
 - Multi-ligand centering uses an equally weighted mean of per-ligand centres, not an atom-weighted centroid, and rotates
-  the widest ligand separation toward the horizontal screen axis. This is a user-facing navigation choice.
+  the widest ligand separation toward the horizontal screen axis. Preserve this for navigator and pose transfer.
+  The user-authorized Design Review exception fits an activated group about the physical center of mass of its unique
+  ligands' supplied atoms, including explicit hydrogens and isotopes. Removing a group leaves the camera in place.
 - Do not infer full NGL feature parity from a retained UI control. Quality metadata/flags, picking workflows, detailed
   selection/style translation, OpenDX hotspots, and Tindspect's multiple-viewer ownership need current implementation
   and runtime verification when touched. Historical audit labels are investigation leads, not immutable requirements.
@@ -268,6 +290,9 @@ transfers.
 - The default layout keeps the single viewer alive through reverse portals. When a draggable layout is unlocked, an
   overlay intentionally blocks viewer interaction so viewer mouse controls do not fight panel dragging. Resizable panels
   preserve proportions and remembered variable heights while collapsed panels use fixed overrides.
+- Design Review opens a fresh default view at one complete card row when space allows. Manual resizing survives
+  close/reopen and remains saved in `selectionReducers.review.height`. A normal page reload uses the default; loading
+  or reloading a snapshot uses its stored height. Automatic sizing must not override a manual or restored height.
 - Tooltips are path-based data in `tooltips/tooltips.json`. Preserve `TooltipPathProvider` nesting when moving controls.
   Missing/empty tooltip text stays hidden but holding Shift reveals the resolved path for authors; explicit
   `disabled: true` suppresses a tooltip. Alt enables interaction with tooltip content. The exported spelling

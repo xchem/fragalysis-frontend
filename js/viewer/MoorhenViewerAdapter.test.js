@@ -1545,6 +1545,21 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(first.centreOn).not.toHaveBeenCalled();
   });
 
+  it('fits the mass center of the supplied Review conformer in the native displayed frame', () => {
+    expect.hasAssertions();
+    const { adapter, store } = createAdapter();
+    const molecule = createMolecule().molecule;
+    molecule.displayObjectsTransformation = { origin: [3, 0, 0], centre: [1, 2, 3], quat: [0, 0, 1, 0] };
+    adapter.objectsByName.set('ligand', molecule);
+    const sdf =
+      'ligand\n\n\n  2  0  0  0  0  0            999 V2000\n' +
+      '    0.0000    0.0000    0.0000 H   0\n    8.0000    0.0000    0.0000 O   0\nM  END';
+    adapter.centerReviewLigands([{ name: 'ligand', sdf }]);
+    const action = store.dispatch.mock.calls.map(([value]) => value).find(value => value.type === setOrigin([]).type);
+    expect(action.payload[0]).toBeCloseTo((8 * 15.999) / (1.008 + 15.999) - 3, 8);
+    expect(molecule.centreOn).not.toHaveBeenCalled();
+  });
+
   it('removes every native buffer when concurrent loads use the same object name', async () => {
     const { adapter } = createAdapter();
     const visibleBuffers = new Set();

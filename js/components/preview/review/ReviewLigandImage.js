@@ -41,15 +41,41 @@ const useStyles = makeStyles(theme => ({
 }));
 
 export const ReviewLigandImage = ({ item }) => {
-  const classes = useStyles();
   const active = useSelector(state => selectActiveRhsObservationIds(state).includes(String(item.id)));
   const complete = useSelector(state => isReviewGroupComplete(state, resolveRhsReviewGroup(state, item.id)));
-  const { pending = false, error, ready, toggle } = useReviewLigand(item.id);
+  const { pending = false, error, focusFailed, ready, toggle } = useReviewLigand(item.id);
+  return <ReviewLigandPicture {...{ item, active, complete, pending, error, focusFailed, ready, toggle }} />;
+};
+
+export const ReviewLigandPicture = ({
+  item,
+  active,
+  complete,
+  pending,
+  error,
+  focusFailed,
+  ready,
+  toggle,
+  independent = false
+}) => {
+  const classes = useStyles();
   return (
     <TooltipPathProvider absolute path="fragalysis.preview.review">
       <div className={classes.root}>
         <RichTooltip
-          path={!ready ? 'viewerUnavailable' : pending ? 'ligandPending' : complete ? 'hideLigand' : 'showLigand'}
+          path={
+            !ready
+              ? 'viewerUnavailable'
+              : pending
+              ? 'ligandPending'
+              : independent
+              ? complete
+                ? 'hideInspiration'
+                : 'showInspiration'
+              : complete
+              ? 'hideLigand'
+              : 'showLigand'
+          }
           values={{ label: item.label }}
         >
           <span className={classes.host}>
@@ -71,7 +97,9 @@ export const ReviewLigandImage = ({ item }) => {
         )}
         {error && (
           <Typography component="span" role="alert" title={error} className={classes.error}>
-            Unable to update ligand. Click image to retry.
+            {focusFailed
+              ? 'Group loaded. Auto-center failed. Use a ligand’s center button.'
+              : 'Unable to update ligand. Click image to retry.'}
           </Typography>
         )}
       </div>

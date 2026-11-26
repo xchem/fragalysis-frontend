@@ -55,7 +55,7 @@ export const loadSnapshotByProjectID = projectID => async (dispatch, getState) =
             console.log(`Snapshot from server: ${JSON.stringify(response.data.results[0])}`);
             console.log(`RenderingProgressDialog - before applying state`);
             let snapshotState = null;
-            if (snapshot.additional_info.snapshotState) {
+            if (snapshot.additional_info?.snapshotState) {
               snapshotState = snapshot.additional_info.snapshotState;
             } else {
               snapshotState = await downloadSnapshotState(snapshot.id);

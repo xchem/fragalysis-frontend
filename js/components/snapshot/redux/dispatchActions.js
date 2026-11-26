@@ -695,9 +695,16 @@ export const changeSnapshot = (projectID, snapshotID, stage, fromJobExec = false
 
     const snapshotResponse = await api({ url: `${base_url}/api/snapshots/${snapshotID}` });
     if (!isCurrent()) return false;
-    const snapshotStateResponse = await api({ url: `${base_url}/api/snapshot_state/${snapshotID}/` });
+    const legacyState = snapshotResponse.data.additional_info?.snapshotState;
+    const snapshotState = await api({ url: `${base_url}/api/snapshot_state/${snapshotID}/` }).then(
+      response => response.data.state ?? legacyState,
+      error => {
+        if (error.response?.status === 404 && legacyState) return legacyState;
+        throw error;
+      }
+    );
     if (!isCurrent()) return false;
-    const snapshotState = snapshotStateResponse.data.state || snapshotResponse.data.additional_info.snapshotState;
+    if (!snapshotState) throw new Error('This snapshot has no saved state.');
 
     // Do synchronous snapshot cloning/merging before the camera starts moving.
     const preparedFrom = getState();

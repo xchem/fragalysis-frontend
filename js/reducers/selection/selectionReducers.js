@@ -150,11 +150,20 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
       if (JSON.stringify(next.orderingBySide) === JSON.stringify(previous.orderingBySide)) {
         next.orderingBySide = previous.orderingBySide;
       }
+      if (JSON.stringify(next.diagramMembers) === JSON.stringify(previous.diagramMembers)) {
+        next.diagramMembers = previous.diagramMembers;
+      }
+      if (JSON.stringify(next.scoreDisplay) === JSON.stringify(previous.scoreDisplay)) {
+        next.scoreDisplay = previous.scoreDisplay;
+      }
       if (
         next.owner === previous.owner &&
         next.open === previous.open &&
         next.height === previous.height &&
-        next.orderingBySide === previous.orderingBySide
+        next.cardSizePercent === previous.cardSizePercent &&
+        next.orderingBySide === previous.orderingBySide &&
+        next.diagramMembers === previous.diagramMembers &&
+        next.scoreDisplay === previous.scoreDisplay
       )
         return state;
       return { ...state, review: { ...next, ligandGroups: previous.ligandGroups } };

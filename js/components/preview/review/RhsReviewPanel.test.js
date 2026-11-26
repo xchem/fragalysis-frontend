@@ -14,6 +14,7 @@ import { ReviewContext } from './ReviewContext';
 import { ToastContext } from '../../toast';
 
 jest.mock('../../rdkit/RDKitContext', () => ({ useRDKit: () => ({ RDKitModule: null, loading: false }) }));
+jest.mock('./reviewDataApi', () => ({ loadReviewScoreData: jest.fn(async () => ({ definitions: [], records: [] })) }));
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 7 } }));
 
 const observations = [1, 2, 3].map(id => ({ id, code: `v${id}a`, cmpd: id, tags_set: id < 3 ? [id] : [] }));
@@ -40,6 +41,7 @@ describe('rhs review observation cards', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockReturnValue({ width: 1000, height: 420 });
     const api = {
+      target_on: 1,
       all_mol_lists: observations,
       rhs_compounds_list: [],
       tagList: tags,
@@ -84,7 +86,13 @@ describe('rhs review observation cards', () => {
       const beforeClick = viewStore.getState();
       fireEvent.click(screen.getByRole('img', { name: 'Molecule v1a' }));
       expect(viewStore.getState()).toBe(beforeClick);
-      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Ascending Review order' })).toBeChecked();
+      const slider = screen.getByRole('slider', { name: 'Card size' });
+      expect(slider).toHaveValue('100');
+      fireEvent.change(slider, { target: { value: '75' } });
+      expect(slider).toHaveAttribute('aria-valuetext', '75%');
+      expect(viewStore.getState().selectionReducers.review.cardSizePercent).toBe(75);
+      expect(screen.getByRole('presentation').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 360px))');
       act(() => viewStore.dispatch(setRHSDisplayAllMolecules(true)));
       expect(screen.getAllByRole('listitem')).toHaveLength(3);
       fireEvent.click(screen.getByRole('button', { name: 'Reverse toolbar order' }));
@@ -93,9 +101,22 @@ describe('rhs review observation cards', () => {
         'v2a',
         'v1a'
       ]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Comments for v1a' }), { target: { value: 'Look again' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Select red personal grade for v1a' }));
       act(() => viewStore.dispatch(setSearchStringOfHitNavigator('v2', 'rhs')));
       expect(screen.getAllByRole('listitem')).toHaveLength(1);
       expect(screen.getByRole('listitem')).toHaveAttribute('aria-label', 'v2a');
+      expect(screen.getByRole('textbox', { name: 'Comments for v2a' })).toHaveValue('');
+      expect(screen.getByRole('button', { name: 'Select red personal grade for v2a' })).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      );
+      act(() => viewStore.dispatch(setSearchStringOfHitNavigator('', 'rhs')));
+      expect(screen.getByRole('textbox', { name: 'Comments for v1a' })).toHaveValue('Look again');
+      expect(screen.getByRole('button', { name: 'Select red personal grade for v1a' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
       expect(viewStore.getState().selectionReducers.lhs_selectedTagList).toBe(
         initial.selectionReducers.lhs_selectedTagList
       );
