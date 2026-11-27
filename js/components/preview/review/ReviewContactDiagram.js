@@ -1,16 +1,9 @@
 import React from 'react';
 
 const categories = {
-  1: ['Ionic', '#876a00'],
-  2: ['Cation–π', '#b45b00'],
-  3: ['π stacking', '#527e35'],
-  4: ['H bond', '#246fa4'],
-  5: ['Halogen', '#17775e'],
-  6: ['Hydrophobic', '#62686d'],
-  7: ['Metal', '#864099'],
-  8: ['Weak H bond', '#407993'],
-  9: ['Water H bond', '#247ca4'],
-  10: ['Backbone H bond', '#286296']
+  hbond: ['H bond', '#833d99'],
+  'salt-bridge': ['Salt bridge', '#876a00'],
+  'xh-pi': ['XH–π', '#42744a']
 };
 
 const residueLabel = a => `${a.resname} ${a.resno}${a.inscode} ${a.chainname}`.trim();
@@ -35,7 +28,7 @@ export const ReviewContactDiagram = ({ graph, depiction, label }) => {
       preserveAspectRatio="xMidYMid meet"
       style={{ display: 'block' }}
       role="img"
-      aria-label={`NGL contacts for ${label}`}
+      aria-label={`Moorhen contacts for ${label}`}
     >
       <image
         href={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(depiction.svg)}`}
@@ -49,7 +42,7 @@ export const ReviewContactDiagram = ({ graph, depiction, label }) => {
           .sort((a, b) => a.y - b.y)
           .map(({ contact, x, y }, index) => {
             const [category, color] = categories[contact.type];
-            const type = contact.type === 4 && contact.partnerAtoms.some(a => a.water) ? 'Water H bond' : category;
+            const type = contact.type === 'hbond' && contact.partnerAtoms.some(a => a.water) ? 'Water H bond' : category;
             const row = ((index + 0.5) * height) / column.length;
             const residue = [...new Set(contact.partnerAtoms.map(residueLabel))].join(' / ');
             const title = `${residue} · ${type} · ${contact.distance.toFixed(2)} Å (${

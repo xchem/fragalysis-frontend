@@ -137,9 +137,9 @@ function ContactView({ member, analysis }) {
       </div>
       <div
         className={classes.profile}
-        title="Fragalysis NGL complex defaults. Hydrogen and weak hydrogen bonds, ionic, aromatic, halogen and metal contacts enabled. Water–water, backbone–backbone and hydrophobic contacts disabled. Direct ligand–water hydrogen bonds are included."
+        title="Moorhen/Coot ligand–receptor hydrogen bonds, salt bridges (4 Å) and XH–π interactions."
       >
-        NGL · complex defaults{result.graph?.profile.conformer && ` · conformer ${result.graph.profile.conformer}`}
+        Moorhen · ligand contacts{result.graph?.profile.conformer && ` · conformer ${result.graph.profile.conformer}`}
       </div>
     </>
   );

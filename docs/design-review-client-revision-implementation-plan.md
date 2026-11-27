@@ -1,5 +1,7 @@
 # Design Review: revised client specification and staged implementation plan
 
+The [Moorhen 1.2 beta implementation record](moorhen-1.2-beta-review.md) supersedes the viewer selection and RHS card detector described here. The original implementation history follows.
+
 Date: 2026-11-25
 
 Stages 1–4 were implemented on 2026-11-25. Stages 1–2 and 4 include local Chrome checks and stage 3 includes local

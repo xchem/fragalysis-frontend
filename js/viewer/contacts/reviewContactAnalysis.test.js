@@ -5,18 +5,16 @@ const sdf = 'ligand\nM  END\n';
 const kit = { version: () => 'fixture' };
 const input = { receptor: 'receptor', ligand: 'ligand' };
 const setup = (overrides = {}) => {
-  const calculate = jest.fn(async () => ({ graph: { contacts: [{}] } }));
-  const dispose = jest.fn();
-  const worker = jest.fn(() => ({ calculate, dispose }));
+  const calculate = jest.fn(async () => ({ contacts: [{}] }));
   const read = jest.fn(async key => (key === 'ligand' ? sdf : 'ATOM  ' + key));
   const service = new ReviewContactAnalysis({
-    worker,
+    calculateContacts: calculate,
     read,
     depict: () => ({ svg: '<svg/>' }),
     hash: async v => v,
     ...overrides
   });
-  return { service, read, worker, calculate, dispose };
+  return { service, read, calculate };
 };
 
 describe('review contact jobs', () => {
@@ -48,14 +46,14 @@ describe('review contact jobs', () => {
       (url, signal) =>
         new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(Error('aborted'))))
     );
-    const { service, worker } = setup({ read });
+    const { service, calculate } = setup({ read });
     const a = service.acquire(input, kit),
       b = service.acquire({ ...input, receptor: 'second' }, kit);
     const results = Promise.allSettled([a.promise, b.promise]);
     service.dispose();
     expect((await results).map(r => r.status)).toStrictEqual(['rejected', 'rejected']);
     expect(read).toHaveBeenCalledTimes(2);
-    expect(worker).not.toHaveBeenCalled();
+    expect(calculate).not.toHaveBeenCalled();
   });
 
   it('identifies unavailable and malformed coordinates before starting a worker', async () => {
@@ -64,9 +62,9 @@ describe('review contact jobs', () => {
       [null, 'missing'],
       ['<html/>', 'unsupported']
     ]) {
-      const { service, worker } = setup({ read: async () => value });
+      const { service, calculate } = setup({ read: async () => value });
       expect((await service.acquire(input, kit).promise).status).toBe(status);
-      expect(worker).not.toHaveBeenCalled();
+      expect(calculate).not.toHaveBeenCalled();
     }
   });
 

@@ -1,8 +1,8 @@
 const MEMORY64_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]);
 
 const MODULE_VARIANTS = Object.freeze({
-  memory32: Object.freeze({ scriptName: 'moorhen.js', factoryName: 'createCootModule' }),
-  memory64: Object.freeze({ scriptName: 'moorhen64.js', factoryName: 'createCoot64Module' })
+  memory32: Object.freeze({ scriptName: 'gemmi.js', factoryName: 'createGemmiModule' }),
+  memory64: Object.freeze({ scriptName: 'gemmi64.js', factoryName: 'createGemmi64Module' })
 });
 
 let ccp4ModulePromise;
@@ -92,8 +92,8 @@ const createMoorhenModule = async ({
       printErr: message => console.warn('[Moorhen WASM]', message)
     });
 
-    if (!module || typeof module.read_structure_from_string !== 'function') {
-      throw new Error(`${variant.scriptName} did not initialize the CCP4 structure API`);
+    if (!module || typeof module.guess_coord_data_format !== 'function') {
+      throw new Error(`${variant.scriptName} did not initialize the Gemmi structure API`);
     }
 
     return module;
@@ -111,8 +111,8 @@ export const initializeMoorhenCcp4Module = ({
   scriptLoader = loadMoorhenModuleScript,
   runtimeScriptLoader = prepareMoorhenRuntimeScript
 }) => {
-  if (windowObject.CCP4Module && typeof windowObject.CCP4Module.read_structure_from_string === 'function') {
-    return Promise.resolve(windowObject.CCP4Module);
+  if (windowObject.gemmiModule && typeof windowObject.gemmiModule.guess_coord_data_format === 'function') {
+    return Promise.resolve(windowObject.gemmiModule);
   }
 
   if (!ccp4ModulePromise) {
@@ -130,11 +130,11 @@ export const initializeMoorhenCcp4Module = ({
             scriptLoader,
             runtimeScriptLoader
           });
-          windowObject.cootModule = module;
-          windowObject.CCP4Module = module;
+
+          windowObject.gemmiModule = module;
 
           if (typeof windowObject.CustomEvent === 'function') {
-            documentObject.dispatchEvent(new windowObject.CustomEvent('cootModuleAttached'));
+            documentObject.dispatchEvent(new windowObject.CustomEvent('gemmiModuleAttachedEvent'));
           }
 
           return module;
@@ -143,7 +143,7 @@ export const initializeMoorhenCcp4Module = ({
         }
       }
 
-      throw new Error(`Unable to initialize Moorhen's CCP4 module: ${lastError ? lastError.message : 'unknown error'}`);
+      throw new Error(`Unable to initialize Moorhen's Gemmi module: ${lastError ? lastError.message : 'unknown error'}`);
     })().catch(error => {
       ccp4ModulePromise = undefined;
       throw error;

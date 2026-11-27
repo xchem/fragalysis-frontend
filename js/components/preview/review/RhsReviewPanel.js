@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Button, CircularProgress, Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
@@ -7,6 +7,8 @@ import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { hideInactiveRhsObservations, showAllRhsObservations } from './rhsShowAll';
 import { useRhsObservationResult } from './useRhsObservationResult';
 import { useRhsReviewData } from './useRhsReviewData';
+import { VIEWS } from '../../../constants/constants';
+import { NglContext } from '../../nglView/nglProvider';
 import { ReviewGrid } from './ReviewGrid';
 import { ReviewInteractionImage } from './ReviewInteractionImage';
 import { ReviewContactAnalysis } from '../../../viewer/contacts/reviewContactAnalysis';
@@ -45,9 +47,20 @@ export const RhsReviewPanel = () => {
       state.selectionReducers.reviewRevision
     ])
   );
-  // Each target or snapshot owns its coordinate requests and result cache.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const analysis = useMemo(() => new ReviewContactAnalysis(), [scope]);
+  const viewer = useContext(NglContext)?.getViewerAdapter?.(VIEWS.MAJOR_VIEW);
+  // Registration also refreshes cards opened while the native runtime was starting.
+  const analysis = useMemo(
+    () =>
+      new ReviewContactAnalysis({
+        calculateContacts: input => {
+          if (!viewer?.calculateReviewContacts) throw Error('The Moorhen viewer is not ready.');
+          return viewer.calculateReviewContacts(input);
+        }
+      }),
+    // Each target or snapshot owns its coordinate requests and cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scope, viewer]
+  );
   useEffect(() => () => analysis.dispose(), [analysis]);
   const renderImage = useCallback(item => <ReviewInteractionImage item={item} analysis={analysis} />, [analysis]);
   const result = useRhsObservationResult();

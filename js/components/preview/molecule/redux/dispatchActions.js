@@ -477,7 +477,8 @@ export const addLigandsBulk = (observations, representations) => async dispatch 
         display: true,
         center: false,
         withQuality: true,
-        representations
+        representations,
+        ...(observation[RHS_INSPIRATION] && { [RHS_INSPIRATION]: true })
       };
       markBulkLigand(item);
       return item;

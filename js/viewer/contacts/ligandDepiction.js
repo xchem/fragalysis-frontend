@@ -45,6 +45,23 @@ export const createLigandDepiction = (rdkit, sdf, graph) => {
   try {
     const original = atomRows(mol);
     const chemistry = JSON.parse(mol.get_json());
+    if (!graph.ligandAtoms) {
+      // Native atom positions come through PDB (three decimal places).
+      // Match XH–π ring centres to the original CTAB ring membership.
+      const rings = chemistry.molecules[0].extensions?.find(ext => ext.name === 'rdkitRepresentation')?.atomRings || [];
+      for (const contact of graph.contacts) {
+        const candidates = contact.ring ? rings : original.map((_, id) => [id]);
+        const matches = candidates.filter(ids =>
+          contact.xyz.every(
+            (value, axis) =>
+              Math.abs(value - ids.reduce((sum, id) => sum + original[id].coords[axis], 0) / ids.length) <= 0.003
+          )
+        );
+        if (matches.length !== 1) throw new Error('Ambiguous Moorhen ligand atom mapping.');
+        contact.ligandAtoms = matches[0];
+      }
+      graph.ligandAtoms = original;
+    }
     if (
       chemistry.molecules[0].atoms.some(
         (atom, id) =>
@@ -52,7 +69,7 @@ export const createLigandDepiction = (rdkit, sdf, graph) => {
           (atom.chg ?? chemistry.defaults.atom.chg) !== graph.ligandAtoms[id].formalCharge
       )
     ) {
-      throw new Error('NGL and RDKit disagree on a ligand formal charge.');
+      throw new Error('The detector and RDKit disagree on a ligand formal charge.');
     }
     if (
       original.length !== graph.ligandAtoms.length ||
@@ -70,7 +87,7 @@ export const createLigandDepiction = (rdkit, sdf, graph) => {
         );
       })
     )
-      throw new Error('Ligand atom identity differs between NGL and RDKit.');
+      throw new Error('Ligand atom identity differs between the detector and RDKit.');
     const referenced = new Set(graph.contacts.flatMap(contact => contact.ligandAtoms));
     const keepHydrogens = original.some((atom, id) => ['H', 'D', 'T'].includes(atom.element) && referenced.has(id));
     if (!keepHydrogens) mol.remove_hs_in_place();

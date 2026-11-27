@@ -1,13 +1,6 @@
 import { createLigandDepiction } from './ligandDepiction';
 
-const createReviewWorker = async () => {
-  const { default: Client } = await import('./ContactWorkerClient');
-  return new Client();
-};
-
-// Same loaded model and category defaults as the normal NGL complex representation.
-const parameters = { sele: '/0 or /1' };
-const profileKey = 'ngl/2.0.0-dev.37/review-complex-v1';
+const profileKey = 'moorhen/1.2.0-beta.0/ligand-contacts-v1';
 const digest = async value =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), byte =>
     byte.toString(16).padStart(2, '0')
@@ -22,13 +15,8 @@ export const loadReviewCoordinates = async (url, signal) => {
 
 // One active download pair/calculation per panel. A card can detach independently from a shared job.
 export class ReviewContactAnalysis {
-  constructor({
-    worker = createReviewWorker,
-    read = loadReviewCoordinates,
-    depict = createLigandDepiction,
-    hash = digest
-  } = {}) {
-    this.worker = worker;
+  constructor({ calculateContacts, read = loadReviewCoordinates, depict = createLigandDepiction, hash = digest } = {}) {
+    this.calculateContacts = calculateContacts;
     this.read = read;
     this.depict = depict;
     this.hash = hash;
@@ -59,7 +47,6 @@ export class ReviewContactAnalysis {
   cancel(job) {
     this.jobs.delete(job.key);
     job.controller.abort();
-    job.client?.dispose();
     job.reject(new Error('Interaction request cancelled.'));
   }
   dispose() {
@@ -75,7 +62,6 @@ export class ReviewContactAnalysis {
       .then(job.resolve, job.reject)
       .finally(() => {
         job.controller.abort();
-        job.client?.dispose();
         if (this.jobs.get(job.key) === job) this.jobs.delete(job.key);
         this.running = null;
         this.startNext();
@@ -95,6 +81,9 @@ export class ReviewContactAnalysis {
     if (!pdb || !sdf) return { status: 'missing' };
     if (!/^M {2}END\s*$/m.test(sdf) || !/^(ATOM {2}|HETATM)/m.test(pdb))
       return { status: 'unsupported', reason: 'Expected a PDB receptor and a ligand MOL/SDF.' };
+    if (sdf.split(/^\$\$\$\$[ \t]*\r?$/m).filter(record => record.trim()).length > 1) {
+      return { status: 'unsupported', reason: 'Expected a single ligand record.' };
+    }
     if (/2D\s*$/.test(sdf.split(/\r?\n/, 2)[1])) {
       return { status: 'unsupported', reason: 'The ligand is marked as a 2D depiction.' };
     }
@@ -107,11 +96,10 @@ export class ReviewContactAnalysis {
       this.results.set(key, result);
       return result;
     }
-    job.client = await this.worker();
     signal.throwIfAborted();
     let graph;
     try {
-      ({ graph } = await job.client.calculate({ pdb, sdf, diagram: true, parameters, altloc: input.altloc }));
+      graph = await this.calculateContacts({ pdb, sdf, altloc: input.altloc, signal });
     } catch (error) {
       if (/^(Unsupported|Invalid V3000|Invalid or unsupported|Incomplete V3000|Contact ligand)/.test(error.message))
         return { status: 'unsupported', reason: error.message };

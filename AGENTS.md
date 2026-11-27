@@ -66,12 +66,13 @@ permission. A general request to fix a nearby bug is not implicit permission to 
 - React 19.2.7, React DOM, and `react-is` are intentionally pinned together. Redux 5 is intentionally initialized with
   `legacy_createStore`, the named `thunk` export, and `@redux-devtools/extension`.
 - NGL was restored at the user's request after the Moorhen-only migration. `js/config/viewer.js` selects
-  `VIEWER_ENGINE = 'ngl'`; `js/components/moorhenView/ViewerView.js` lazily mounts the selected NGL or Moorhen host.
-  Change that source constant to `moorhen` to select Moorhen before rebuilding. There is no automatic fallback or
+  `VIEWER_ENGINE = 'moorhen'`; `js/components/moorhenView/ViewerView.js` lazily mounts the selected NGL or Moorhen host.
+  Change that source constant to `ngl` to select NGL before rebuilding. There is no automatic fallback or
   runtime rollout flag. See `docs/ngl-viewer-restoration.md` for the restoration and compatibility checks.
 - `MoorhenView` hosts `MoorhenContainer` with Moorhen's own Redux store, command centre, WebGL references, and threaded
   WebAssembly runtime. The Fragalysis Redux store remains separate. The main Preview uses one canvas; do not assume
-  multiple viewers are isolated when they share the singleton `MoorhenReduxStore`.
+  all native resources are isolated solely because hosts have separate stores. See
+  `docs/moorhen-1.2-beta-review.md` for the beta host, bulk ligand API and review-card detector.
 
 ## Snapshot and state contracts
 
@@ -304,7 +305,7 @@ transfers.
   cache, immutable installs, and `enableScripts: false`. Do not use npm or generate `package-lock.json`.
 - Install with `yarn install --immutable`. Existing peer warnings from older React-facing packages are known and are not
   by themselves evidence that the install failed.
-- Moorhen is pinned in `package.json` (currently `0.22.7`). Its JavaScript, worker scripts, WASM binaries, and monomer
+- Moorhen is pinned in `package.json` (currently `1.2.0-beta.0`). Its JavaScript, worker scripts, WASM binaries, and monomer
   assets must come from the same installed package. `start`, `build`, `watch`, and `dev` run `yarn copy:moorhen-assets`;
   this copies all of `node_modules/moorhen/public` to generated `bundles/moorhen` and checks paths, sizes, and hashes.
   Run `yarn verify:moorhen-assets` after builds and publish that directory alongside the bundles.

@@ -5,7 +5,7 @@ import {
   resetMoorhenCcp4ModuleForTests
 } from './moorhenCcp4';
 
-describe('Moorhen CCP4 module bootstrap', () => {
+describe('Moorhen Gemmi module bootstrap', () => {
   afterEach(() => {
     resetMoorhenCcp4ModuleForTests();
   });
@@ -17,8 +17,8 @@ describe('Moorhen CCP4 module bootstrap', () => {
         navigatorObject: { appVersion: 'Windows Chrome' }
       })
     ).toEqual([
-      { scriptName: 'moorhen64.js', factoryName: 'createCoot64Module' },
-      { scriptName: 'moorhen.js', factoryName: 'createCootModule' }
+      { scriptName: 'gemmi64.js', factoryName: 'createGemmi64Module' },
+      { scriptName: 'gemmi.js', factoryName: 'createGemmiModule' }
     ]);
   });
 
@@ -28,7 +28,7 @@ describe('Moorhen CCP4 module bootstrap', () => {
         webAssembly: { validate: () => false },
         navigatorObject: { appVersion: 'Windows Chrome' }
       })
-    ).toEqual([{ scriptName: 'moorhen.js', factoryName: 'createCootModule' }]);
+    ).toEqual([{ scriptName: 'gemmi.js', factoryName: 'createGemmiModule' }]);
   });
 
   it('bridges a cross-origin runtime through a same-origin blob URL', async () => {
@@ -43,7 +43,7 @@ describe('Moorhen CCP4 module bootstrap', () => {
     );
 
     const runtime = await prepareMoorhenRuntimeScript({
-      src: 'http://localhost:3030/bundles/moorhen/moorhen.js',
+      src: 'http://localhost:3030/bundles/moorhen/gemmi.js',
       windowObject: {
         location: { href: 'http://127.0.0.1:8080/viewer/react/preview/' },
         Blob,
@@ -52,16 +52,16 @@ describe('Moorhen CCP4 module bootstrap', () => {
       fetchImpl
     });
 
-    expect(fetchImpl).toHaveBeenCalledWith('http://localhost:3030/bundles/moorhen/moorhen.js');
+    expect(fetchImpl).toHaveBeenCalledWith('http://localhost:3030/bundles/moorhen/gemmi.js');
     expect(runtime.src).toBe('blob:http://127.0.0.1:8080/runtime');
     runtime.cleanup();
     expect(TestURL.revokeObjectURL).toHaveBeenCalledWith(runtime.src);
   });
 
-  it('loads and publishes the host-side CCP4 module', async () => {
-    const module = { read_structure_from_string: jest.fn() };
+  it('loads and publishes the host-side Gemmi module', async () => {
+    const module = { guess_coord_data_format: jest.fn() };
     const windowObject = {
-      createCootModule: jest.fn(() => Promise.resolve(module)),
+      createGemmiModule: jest.fn(() => Promise.resolve(module)),
       CustomEvent
     };
     const documentObject = { dispatchEvent: jest.fn() };
@@ -79,22 +79,21 @@ describe('Moorhen CCP4 module bootstrap', () => {
     ).resolves.toBe(module);
 
     expect(scriptLoader).not.toHaveBeenCalled();
-    expect(windowObject.CCP4Module).toBe(module);
-    expect(windowObject.cootModule).toBe(module);
-    expect(windowObject.createCootModule).toHaveBeenCalledWith(
+    expect(windowObject.gemmiModule).toBe(module);
+    expect(windowObject.createGemmiModule).toHaveBeenCalledWith(
       expect.objectContaining({
-        mainScriptUrlOrBlob: '/bundles/moorhen/moorhen.js',
+        mainScriptUrlOrBlob: '/bundles/moorhen/gemmi.js',
         locateFile: expect.any(Function)
       })
     );
-    expect(documentObject.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'cootModuleAttached' }));
+    expect(documentObject.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'gemmiModuleAttachedEvent' }));
   });
 
   it('falls back to the 32-bit module when memory64 initialization fails', async () => {
-    const module = { read_structure_from_string: jest.fn() };
+    const module = { guess_coord_data_format: jest.fn() };
     const windowObject = {
-      createCoot64Module: jest.fn(() => Promise.reject(new Error('memory64 failed'))),
-      createCootModule: jest.fn(() => Promise.resolve(module))
+      createGemmi64Module: jest.fn(() => Promise.reject(new Error('memory64 failed'))),
+      createGemmiModule: jest.fn(() => Promise.resolve(module))
     };
 
     await expect(
@@ -108,8 +107,8 @@ describe('Moorhen CCP4 module bootstrap', () => {
       })
     ).resolves.toBe(module);
 
-    expect(windowObject.createCoot64Module).toHaveBeenCalledTimes(1);
-    expect(windowObject.createCootModule).toHaveBeenCalledTimes(1);
+    expect(windowObject.createGemmi64Module).toHaveBeenCalledTimes(1);
+    expect(windowObject.createGemmiModule).toHaveBeenCalledTimes(1);
   });
 
   it('reports a missing module factory', async () => {
@@ -122,6 +121,6 @@ describe('Moorhen CCP4 module bootstrap', () => {
         navigatorObject: { appVersion: '' },
         scriptLoader: jest.fn(() => Promise.resolve())
       })
-    ).rejects.toThrow('createCootModule was not registered');
+    ).rejects.toThrow('createGemmiModule was not registered');
   });
 });

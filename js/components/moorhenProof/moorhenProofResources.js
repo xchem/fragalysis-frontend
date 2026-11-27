@@ -1,11 +1,11 @@
 export const MOORHEN_TUTORIAL_FILES = Object.freeze([
   Object.freeze({
     fileName: 'moorhen-tutorial-structure-number-1.pdb',
-    relativeUrl: 'baby-gru/tutorials/moorhen-tutorial-structure-number-1.pdb'
+    relativeUrl: 'MoorhenAssets/tutorials/moorhen-tutorial-structure-number-1.ent'
   }),
   Object.freeze({
     fileName: 'moorhen-tutorial-map-number-1.mtz',
-    relativeUrl: 'baby-gru/tutorials/moorhen-tutorial-map-number-1.mtz'
+    relativeUrl: 'MoorhenAssets/tutorials/moorhen-tutorial-map-number-1.mtz'
   })
 ]);
 

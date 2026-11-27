@@ -120,7 +120,7 @@ const RoutesWithTargetList = withLoadingTargetList(Routes);
 
 const AppRoutes = memo(() => {
   const location = useLocation();
-  const isMoorhenProofRoute = moorhenProofConfig.enabled && location.pathname === URLS.moorhenProof;
+  const isMoorhenProofRoute = moorhenProofConfig.enabled && location.pathname.replace(/\/?$/, '/') === URLS.moorhenProof;
 
   return isMoorhenProofRoute ? (
     <Box width="100%" height="100vh" overflow="hidden">

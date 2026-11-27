@@ -1,5 +1,7 @@
 # NGL viewer restoration
 
+The [Moorhen 1.2 beta implementation record](moorhen-1.2-beta-review.md) supersedes the viewer selection and RHS card detector described here. The original implementation history follows.
+
 NGL was restored on 2026-11-13 at the user's request. The stage 19 switch had been removed together with the NGL
 implementation in stages 20–21, so changing the old environment flags alone could not select NGL.
 

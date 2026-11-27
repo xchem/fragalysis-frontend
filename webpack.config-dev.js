@@ -57,6 +57,10 @@ module.exports = {
   module: {
     rules: [
       {
+        test: /moorhen[\\/]moorhen-react-lib\.js$/,
+        use: path.resolve(__dirname, 'webpack/moorhenBetaChunks.js')
+      },
+      {
         test: /contacts[\\/]vendor[\\/]detector\.mjs$/,
         type: 'asset/source'
       },

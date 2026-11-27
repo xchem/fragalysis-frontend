@@ -4,6 +4,7 @@
 import React, { memo, useMemo, useEffect, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { createUuid } from '../../../utils/uuid';
+import { VIEWER_ENGINE } from '../../../config/viewer';
 import { colourList } from './utils/color';
 import {
   addVector,
@@ -17,6 +18,7 @@ import {
   addDensity,
   removeDensity,
   addLigand,
+  addLigandsBulk,
   removeLigand,
   initializeRHSMolecules,
   applyDirectSelection,
@@ -332,6 +334,9 @@ export const PoseListRHS = memo(({ expandHandler }) => {
         skipTracking = false,
         ligandRepresentations = undefined
       ) => {
+        if (VIEWER_ENGINE === 'moorhen' && type === 'ligand' && selectedMolecules.length > 1) {
+          return dispatch(addLigandsBulk(selectedMolecules, ligandRepresentations));
+        }
         const addType = {
           ligand: addLigand,
           protein: addHitProtein,
