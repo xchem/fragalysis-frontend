@@ -1,6 +1,6 @@
 # Shared LHS and RHS components
 
-**Status** — Stage 1 implemented and verified on 2026-11-27. User acceptance is pending. Stages 2–5 are planned.
+**Status** — All five stages implemented on 2026-11-27. User acceptance is pending.
 
 ## Requirements and scope
 
@@ -9,7 +9,7 @@
   Shared components may act on a supplied capability or compare a dialog owner with the current instance.
 - This plan covers the five findings from the navigator and tag review. Both sides must retain their current
   behaviour, including existing defaults, permissions, Redux action effects and API payloads. The original request
-  covered planning. The follow-up authorized stage 1 only. See the [repository architecture rule](../AGENTS.md#shared-lhs-and-rhs-components).
+  covered planning. The user subsequently authorized each of the five stages in a separate request. See the [repository architecture rule](../AGENTS.md#shared-lhs-and-rhs-components).
 
 **Proposed implementation approach.** Extend the existing wrapper props, view configurations and component slots.
 Keep static configuration and component types stable. Bind callbacks to changing state only where needed. Pass these
@@ -121,6 +121,51 @@ ligand completions. Exercise a supplied control without an LHS/RHS identifier to
 each side and check placement and ownership. Exercise D/V on a hit with map/vector data and F on a design with
 inspirations. Compare disabled controls, transfer arrows and Shift-revealed tooltip paths with the baseline.
 
+### Stage 2 implementation and verification — 2026-11-27
+
+Each wrapper's view configuration now supplies the trailing control components and their packing widths, the base
+width of the control strip, the tag lookup, the popover placement and margins, and the tag-editor ownership actions.
+The toolbar and all three row editor buttons use the same ownership actions. Opening a row editor claims ownership,
+sets the observation IDs, opens the editor and anchors it to the row. Closing clears the IDs and ownership.
+[View configurations](../js/components/preview/molecule/observationUnifiedView/viewConfigs.js) · [Detail row](../js/components/preview/molecule/observationUnifiedView/table/views/detailView.js)
+
+D and V own their density and vector interactions. F owns its inspiration lookup, selection and dialog subscriptions,
+and its open/close actions. The RHS wrapper passes its tag-filtered inspiration lookup separately from the static
+view configuration so changing the selected tags preserves user-resized columns. The row renders the supplied controls
+in order and uses their widths when wrapping. The table and row use one calculation for the full strip width, including
+the existing 38 px transfer allowance. [Controls](../js/components/preview/molecule/observationUnifiedView/table/views/detailRowControls.js) · [Table sizing](../js/components/preview/molecule/observationUnifiedView/observationUnifiedViewWrapper.js)
+
+| Check | Result and evidence |
+| --- | --- |
+| Automated baseline | PASS — `corepack yarn test:ci --runTestsByPath` passed the four named stage 2 suites and the two-navigator inspiration dialog test (15 tests). Seven new characterization cases also passed against the original row, covering wide and compact widths, F selection and disablement, tag visibility, popover placement and editor ownership. |
+| Automated regression | PASS — `corepack yarn test:ci --runTestsByPath` passed 96 tests across ten suites covering the detail row, table wrapper, row subscriptions, resizer, computed inspirations, inspiration dialog, transfer navigation, transfer configuration, transfer execution and shared RHS filters. Coverage includes a custom control with no side identifier, automatic column fitting, overflow tags, and 930 unrelated ligand completions. [Detail tests](../js/components/preview/molecule/observationUnifiedView/table/views/detailView.test.js) · [Table tests](../js/components/preview/molecule/observationUnifiedView/poseRowWrapper.test.js) |
+| Agent browser check | PASS — in Django Preview on A71EV2A, the original hit and design rows measured 116 and 138 px respectively. After the change, both matched those widths, packed to 35 px in a 60 px detail column, and returned to their original strip widths when widened. On the hit x0188a, right-clicking D opened map and rendering settings, and V toggled selected and back. On design v1a, F opened a single dialog with two inspirations and revealed the transfer arrows. Clicking F again closed the dialog. |
+| Tag placement in Django Preview | PASS — the x0188a upload tag opened at `right-start` with an 8 px left margin. The v1a design tag opened at `left-start` with an 8 px right margin. |
+| Density, vector and compatibility regressions | PASS — a further `corepack yarn test:ci --runTestsByPath` run passed 80 tests across six suites (detail row, table wrapper, density popover, RHS observation result, RHS Review retention and React compatibility). The new action test checks the main observation and map flags on addition and the observation subsets on removal. Its initial run exposed an incorrect test expectation for the fixture's absent viewer stage, corrected to `null`. |
+| Source checks | PASS — `git diff --check` and targeted `corepack yarn exec eslint` on all ten changed JavaScript files. ESLint reported two hook dependency warnings, both reproduced on the original files. |
+| Signed-in row editor ownership | PASS — checked in Chrome on A71EV2A with both navigators open. The pencil on hit x0188a opened one **Assign tags** panel aligned to the row’s right edge with the upload tag. Design v1a opened one panel aligned to its left edge with the OpenBind scaffold tag. The panel’s × button and Enter on the same pencil each dismissed the editor on both sides. No tag assignments were changed. |
+| Same-pencil mouse dismissal before the follow-up | FAIL on both sides — a second mouse click left the editor visible. The document’s `mousedown` handler closed the editor and the pencil’s subsequent `click` reopened it. Both handlers predated stage 2. The original row test dispatched only `click` and did not mount the editor. |
+| Shift tooltip check | NOT RUN — the three tooltip paths were retained in the extracted controls. The browser input tool did not support holding Shift during the earlier hover check. |
+| Full Jest suite, production build and asset verification | NOT RUN for stage 2. The live check used the development bundle. End-of-plan gates remain scheduled after stage 5. |
+| User acceptance | Pending. Resize each detail column, then open a tag popover and toggle its pencil while signed in. Check a hit's D and V controls and open F on two successive designs. |
+
+### Stage 2 follow-up — Close the tag editor from its row pencil, 2026-11-27
+
+The user requested that clicking the same pencil a second time close the editor in both navigators. All three
+detail-row pencil variants now identify themselves as row editor toggles. When the primary mouse button is pressed
+on the pencil in the editor’s anchor row, the outside-click handler leaves the editor open until the pencil’s
+`click` closes it and clears the observation IDs and ownership. A press elsewhere in the row still dismisses the
+editor on `mousedown`. [Shared row](../js/components/preview/molecule/observationUnifiedView/table/views/detailView.js) · [Tag editor](../js/components/preview/tags/modal/tagEditor.js)
+
+| Check | Result and evidence |
+| --- | --- |
+| Regression before the fix | FAIL as expected — all four pencil cases left **Assign tags** open on the second click. The updated test mounts the real editor and uses `userEvent.click` on the pencil icon to send the mouse press, release and click. |
+| Focused Jest | PASS — `corepack yarn test:ci --runTestsByPath js/components/preview/molecule/observationUnifiedView/table/views/detailView.test.js --silent` passed all ten tests. The four pencil cases cover a single tag on each side, an untagged hit and overflowing design tags. They check panel removal, cleared IDs and ownership, and a single anchor request. A separate test verifies that pressing elsewhere in the same row dismisses the editor before mouse release. [Regression tests](../js/components/preview/molecule/observationUnifiedView/table/views/detailView.test.js) |
+| Related Jest suites | PASS — `corepack yarn test:ci --runTestsByPath` passed all 19 tests across the detail row, pose row subscriptions, pose table wrapper, navigator inspiration dialog and Observations view suites. |
+| Signed-in Chrome | PASS — on target A71EV2A, the first click on each of hits x0188a and x0229b and designs v1a and v2a opened one editor. The second click on each pencil left zero editors. Moving directly from x0188a to v1a and back showed one editor each time, with the expected tag and placement. Clicking the hit name dismissed the editor. No tags were modified. |
+| Source checks | PASS — targeted ESLint on the row, editor and regression test, and `git diff --check`. |
+| User acceptance | Pending. With both navigators open, click a hit’s pencil twice and repeat on a design. Open one editor, then click the other row’s pencil to check that ownership moves. |
+
 ## Stage 3 — Bind tag selection in the list and grid wrappers
 
 **Depends on** the existing `TagDetails` row-component slots. Can be implemented independently of stages 1 and 2.
@@ -139,6 +184,24 @@ and stable row-props checks.
 
 **Manual checks.** In list view, select tags independently on both sides. Switch to grid view, verify the selections
 and clear one side. Search tags and use the list row's select-hits action to confirm it uses the current observations.
+
+### Stage 3 implementation and verification — 2026-11-27
+
+The hit list and grid wrappers now supply the hit selection selector and add/remove actions. The design wrappers
+supply the design equivalents. A shared hook reads the supplied selector, checks membership by tag ID and dispatches
+the supplied action on a click. Rows rendered directly use the generic selected-tag list and its existing thunks.
+The bindings are stable across renders. The separate **Select hits** button still reads observation membership on
+click. [Selection bindings and hook](../js/components/preview/tags/details/tagRowSelection.js) · [List row](../js/components/preview/tags/details/tagDetailRow.js) · [Grid row](../js/components/preview/tags/details/tagGridRows.js)
+
+| Check | Result and evidence |
+| --- | --- |
+| Automated baseline | PASS — before the implementation, the two existing tag-detail tests and all six new cases passed. The cases exercised the real selection reducer for hit, design and default rows in both views. |
+| Related Jest suites | PASS — `corepack yarn test:ci --runTestsByPath` passed 51 tests across eight suites covering tag row selection, tag detail row startup, tag details, tag actions and utilities, molecule actions, RHS Show All and shared RHS filters. The six new cases check exact add/remove actions, retained selections in all three lists, removal after a tag object is refreshed, and exit from RHS active-only mode on either design tag action. The startup test checks zero membership reads on mount and all 930 observations on **Select hits**. [Selection tests](../js/components/preview/tags/details/tagRowSelection.test.js) · [Startup test](../js/components/preview/tags/details/tagDetailRow.test.js) |
+| Signed-in Chrome | PASS — on A71EV2A, selecting the x0194 tag in the hit list took the hit navigator from 13 poses and 19 observations to 14 and 20. The design navigator stayed at 5 and 5, matching the baseline. Both panels retained their selected tags on switching to grid. Clearing and reselecting the OpenBind design tag and the x0194 hit tag affected only the respective panel’s tags. Returning to list preserved both choices. Searching for x0194 and clicking **Select hits** selected one observation. **Unselect hits** returned the count to zero. |
+| Default rows in Chrome | NOT RUN — both live navigators supply their own row wrappers. The two default-row Jest cases exercised direct rendering, the generic selection field and the actions dispatched by its thunks. |
+| Final checks | PASS — a focused Jest rerun passed all eight tests in the three tag-detail suites, and the six selection cases passed individually after lint edits. The served development bundle contained the shared hook and both wrapper bindings. Targeted ESLint on the ten stage 3 JavaScript files and `git diff --check` passed. The two unused-variable warnings (`truncate` and `handleEditTag`) also occur on the original files. |
+| Full Jest suite, production build and asset verification | NOT RUN for stage 3. The end-of-plan gates remain scheduled after stage 5. |
+| User acceptance | Pending. Select a tag in each list, switch both to grid and clear one tag. Check that the other panel retains its selection. Switch back to list and try **Select hits** on a filtered tag. |
 
 ## Stage 4 — Supply observation-filter reads and writes through configuration
 
@@ -166,6 +229,51 @@ mirror updates, and agreement between RHS table and Review across pagination and
 **Manual checks.** Apply different searches on each side. Toggle “Always show displayed hits”, open coordinate search,
 and exercise the radius dialog on a supported target/viewer. Reset one filter and compare both navigators and Review.
 Restore an older snapshot with missing side fields and check the fallbacks.
+
+### Stage 4 implementation and verification — 2026-11-27
+
+The hit and design wrapper configurations now supply the observation filter's storage key, displayed-molecule and
+coordinate-applied selectors, and actions for opening the filter, changing the displayed preference and clearing
+coordinates. The widget uses those bindings for both toggles and reset. The builder installs the navigator selectors
+before applying base properties and caller overrides. The design navigator and Design Review still share one built
+configuration and controlled result. [Filter configuration](../js/components/preview/molecule/observationUnifiedView/observationFilterConfig.js) · [View configurations](../js/components/preview/molecule/observationUnifiedView/viewConfigs.js) · [Filter widget](../js/components/preview/molecule/observationUnifiedView/table/filters/observationFilter.js)
+
+Tables that receive the raw configurations retain their legacy shared reads and `detail` key. In particular, the
+older RHS compound table reads those values and dispatches RHS actions. Reset still sends the current displayed
+preference to the filter callback before setting the Redux displayed flag to true. Clearing coordinates still updates
+the results, applied flag, sphere and radius in their original order, including the viewer's legacy fields.
+
+| Check | Result and evidence |
+| --- | --- |
+| Automated baseline | PASS — the five suites named in this stage passed all 39 tests before the change. Eight added characterization cases also passed against the original widget and configuration builder. |
+| Automated regression | PASS — `corepack yarn test:ci --runTestsByPath` passed 89 tests across the observation filter, filter performance, shared RHS filters, RHS observation result, RHS Review retention and both snapshot Redux suites. The focused filter suite passed all ten tests on its final rerun. Coverage includes action order and payloads, raw and default callers, explicit false values, missing snapshot fields, controlled callbacks, external resets, pagination and custom bindings without a side identifier. [Filter tests](../js/components/preview/molecule/observationUnifiedView/table/filters/observationFilter.test.js) · [Navigator and Review tests](../js/components/preview/review/RhsSharedFilters.test.js) |
+| Signed-in Chrome | PASS — on A71EV2A, searching for x0229 returned x0229b and the displayed hit x0188a. Turning off **Always show displayed hits** left x0229b. Simultaneously searching designs for v3a produced one design row and its matching Review card. Resetting RHS restored all five designs and cards while LHS kept x0229 and its coordinate checkbox. Resetting LHS restored all 13 hit rows. |
+| Older snapshots in Chrome | PASS — the October **Step 12 legacy fixture** restored in place and after a full reload. Both filters reopened with empty searches and displayed hits enabled. The saved fixture already had the four side-specific flags. A temporary read-only copy omitted all four flags and the saved hit detail entry, and set the legacy displayed flag to false and applied flag to true. Fresh Preview hydration retained its initialized side values (displayed enabled and no active dot on both sides). The focused Jest cases separately verify the selector fallbacks when the live state itself lacks the side fields. |
+| NGL radius routing in Chrome | PASS — in an isolated preview using NGL, picking a hit atom and applying 4 Å marked only the hit filter active and reduced the hit observations from 19 to 14. With both coordinate checkboxes enabled and the design filter opened last, applying 5 Å marked only the design filter active. Both radius requests returned HTTP 200. The temporary preview selected NGL in its served bundle. |
+| NGL picking with only the design checkbox enabled | FAIL — clicking the ligand atom did not open the radius dialog. NGL's existing pick handler reads `unifiedFilter.detail` and `detailRHS`, while the controlled design widget writes its checkbox to `unifiedFilter.rhs.filters.detail`. The pre-change characterization test confirms that a controlled toggle leaves the legacy detail entry alone. This existing limitation is outside stage 4's behaviour-preserving refactor. [NGL pick permission](../js/components/nglView/nglView.js) · [Controlled RHS settings](../js/components/preview/review/rhsObservationResult.js) |
+| Source checks | PASS — targeted `corepack yarn exec eslint` on all four stage 4 JavaScript files and `git diff --check`. |
+| Full Jest suite, production build and asset verification | NOT RUN for stage 4. The end-of-plan gates remain scheduled after stage 5. |
+| User acceptance | Pending. With both navigators and Review open, search for different observations on each side. Reset RHS and check that its cards return while the hit search remains. Restore an older snapshot and reopen each filter. |
+
+### Follow-up — Design name wrapping and navigator toolbar search, 2026-11-27
+
+At first open on A71EV2A, the 172 px Observation column allocated only 10 px to the text of `v1a` after
+reserving space for controls and the properties icon. The shared row now accounts for the icon and a short name
+before packing the controls. Long names can still wrap, and manual column sizing uses the same calculation.
+[Detail row](../js/components/preview/molecule/observationUnifiedView/table/views/detailView.js)
+
+The design toolbar matched `v2a` inside the upload name shared by all five designs. For split design poses, a
+matching design name now takes precedence over that inherited label. Searches for the upload name still work, and
+the navigator and Review use the same results. The shared search field now keeps the input mounted when a debounced
+query takes effect, so typing can continue after a pause. External resets still clear the draft and cancel pending input.
+[Design search](../js/components/preview/molecule/utils/rhsObservations.js) · [Search field](../js/components/common/Components/SearchField/index.js)
+
+| Check | Result and evidence |
+| --- | --- |
+| Regression baseline | FAIL as expected — three focused Jest cases reproduced insufficient space for the name, a shared upload-name collision, and replacement of the focused input after the search took effect. |
+| Automated regression | PASS — `corepack yarn test:ci --runTestsByPath` passed 63 tests across the detail row, pose table, table resizer, RHS observations, RHS result, shared RHS filters and tag details. A second run passed 24 tests across RHS observations, RHS Show All and the observation filter. Targeted ESLint passed on all six changed JavaScript files, and `git diff --check` passed. |
+| Signed-in Chrome | PASS — all five names occupied one line on first open. The first row gave its 21 px label 29 px of text space. Typing `v2` and then `a` after the debounce retained focus, and only v2a appeared in the navigator and Review. Uppercase `V2A` also found it. A non-match kept the field editable, `scaffolds` found all five, and clearing restored the list. A simultaneous hit search retained the matching x0229b and the displayed x0188a. |
+| User acceptance | Pending. Open Designs, type `v2`, pause for the results, then finish typing `a`. Check the name in the row and clear the search. |
 
 ## Stage 5 — Inject the Observations dialog's pose operations
 
@@ -198,6 +306,61 @@ signed-out visibility and signed-in selection gates. On a disposable fixture, se
 and change an eligible XCA tag. Verify the affected records and the untouched sibling observations after reload.
 Repeat a nested tag edit from a split RHS row and verify its parent and siblings.
 
+### Stage 5 implementation and verification — 2026-11-27
+
+Both navigator wrappers pass the same stable set of pose operations through `PoseList` to the ordinary Observations
+dialog. The dialog retains its selection gates and feedback. The navigator retains ownership and reanchoring.
+The supplied operations own the collection selector, record lookups and writes. The nested tag editor continues to
+receive its own update handlers. [Pose operations](../js/components/preview/molecule/observationDialogPoseOperations.js) · [Dialog](../js/components/preview/molecule/observationsDialog.js) · [LHS wrapper](../js/components/preview/molecule/poseListLHS.js) · [RHS wrapper](../js/components/preview/molecule/poseListRHS.js)
+
+| Action | Record and write order preserved for both dialog owners |
+| --- | --- |
+| List destinations or set main | Resolve the observation's persisted pose ID in the LHS collection. Compatible destinations share the compound and canonical site and exclude the source. Set main sends the existing pose DTO to that ID. |
+| Move or create | Remove the selection from the source locally. An existing destination receives the only pose PATCH. Creating sends the original POST payload, then uses the returned pose ID. Moving the last observation to an existing destination closes the dialog and clears its selection list and tracked row ID. |
+| Change XCA group | Use the first dialog observation's persisted pose to read the main tag. Update each selected observation's containing pose by membership, the molecule list and the shared dialog list. Send the old tag PUT before the new tag PUT. |
+| Edit a tag with the nested pencil | The hit editor updates the LHS compound. The design editor updates the matching observation on its RHS parent and retains the parent's other observations. |
+
+| Check | Result and evidence |
+| --- | --- |
+| Automated baseline | PASS — 24 tests across four suites before the production edit, including 15 new integration cases with the real wrappers, dialog, nested editor, thunks and reducers. For writes, only the HTTP boundary was mocked. |
+| Automated regression | PASS — `corepack yarn test:ci --runTestsByPath` passed 26 tests across the dialog pose operations, observations view, pose row subscriptions, RHS observations and navigator inspiration dialog suites. Cases distinguish overlapping pose IDs, split row IDs and synthetic parents, verify pose DTOs and tag request order, and cover rejected moves, last-member cleanup and a stale pose link during XCA retagging. [Dialog integration tests](../js/components/preview/molecule/observationsDialogPoseOperations.test.js) |
+| Chrome on A71EV2A | PASS — the open dialog followed v1a to v2a and x0229b to x0188a, displayed the new owner's observation and closed. Selecting a design enabled Set main observation and Manage poses. With the signed-out fixture, both dialogs omitted all three editing controls. |
+| Chrome writes and reload | PASS — on a disposable, in-memory copy of the Django API data, the LHS dialog set observation 10 as main on pose 1, moved observation 3 to pose 3, and retagged only observation 10. The split RHS row's nested editor assigned a tag to observation 3, and its ordinary dialog created a pose for observation 3. After reload the source contained only 10, the destination only its original observation 14, and the new pose only 3. The two split rows showed their distinct tag memberships. The fixture handled every mutation locally. |
+| Baseline findings | A synthetic/orphan observation can open the dialog without an editable persisted pose. Set main then raises a TypeError before any HTTP request. A rejected move leaves the local source removal in place. With separate RHS projection objects, an XCA retag can leave both tag IDs on the projected dialog row until refresh, while the persisted pose and tag requests carry the new membership. The regression cases capture these existing outcomes. |
+| User acceptance | Pending. On a disposable target, set a main observation, move a different observation, then edit a tag from a split design row. Reopen the source and destination after reload and compare the siblings. |
+
+### Stage 5 follow-up — Set main observation and Django pose writes (2026-11-27)
+
+The user requested one change to the original selection rule. **Set main observation** requires exactly one selected
+observation in this dialog and a persisted pose resolved by the wrapper. The button and its click handler use the
+same resolved record. A missing link or a link to an absent pose leaves the button disabled, including on a split
+design row. Valid selections use the existing PATCH payload, pose ID and success feedback.
+[Dialog](../js/components/preview/molecule/observationsDialog.js) · [Pose operations](../js/components/preview/molecule/observationDialogPoseOperations.js)
+
+| Check | Result and evidence |
+| --- | --- |
+| Regression | PASS — four cases failed on the original enabled button and passed after the fix. Each wrapper is exercised with a null pose link and an unknown pose ID. The hit fixture also has a valid first observation so the test detects checking the wrong row. Clicking the disabled button produces zero writes. Valid selections still PATCH pose 10 with the same DTO on both sides. [Integration tests](../js/components/preview/molecule/observationsDialogPoseOperations.test.js) |
+| Focused Jest and source checks | PASS — `corepack yarn test:ci --runTestsByPath` passed all 29 tests across the five stage 5 suites. Targeted ESLint on the three edited JavaScript files reported zero errors and the dialog's three existing warnings. |
+| Production build and assets | PASS — `corepack yarn build` validated the backend stats contract with two bundle-size warnings. `corepack yarn verify:moorhen-assets` verified all 262 files. |
+| Signed-in Chrome | PASS — on a disposable API copy of A71EV2A, selecting x0229b with a missing link disabled Set main in both navigators. On Hits, zero and multiple selections also disabled it. Selecting x0278b alone on Hits and x0188a alone on Designs enabled it. The two successful fixture requests targeted pose 1 with main IDs 14 and 3, respectively. |
+
+**Real Django API investigation.** The user authorized edits on A71EV2A and asked whether the backend was responsible
+for failed pose writes. The running backend's `PoseView.filter_permissions` is `compound__project`.
+`Compound.project` is a foreign key to one `Project`. In `viewer/serializers.py`, `ValidateProjectMixin.validate`
+calls `project_obj.values_list('title', flat=True)` on that single instance. It raises
+`AttributeError: 'Project' object has no attribute 'values_list'` before the serializer can save the pose.
+
+| Real write | Result and evidence |
+| --- | --- |
+| Set main | FAIL — signed-in Chrome submitted observation 120 as the new main for pose 12. Django returned HTTP 500 to `PATCH /api/poses/12/`. A fresh API read returned the original main, 119. |
+| Create from selection | FAIL — signed-in Chrome submitted the non-main observation 120 from pose 12. Django returned HTTP 500 to `POST /api/poses/`. The navigator briefly showed one member. Reloading restored both x2448a and x2448b from Django. |
+| Move between poses | FAIL — none of the target's 736 poses had another destination with the same compound and canonical site. In a rolled-back database transaction, a compatible destination was created for observation 195 from pose 148. The running Django view raised the same exception on its destination PATCH. After rollback, pose 148 retained all four original members. |
+| Backend correction check | PASS in an isolated serializer process — supplied `[project_obj.title]` for a single Project and kept the existing queryset branch and proposal-membership check. Using the same serializer and database, pose 12 changed its main to 120, observation 119 became a new pose, and moving 119 back removed the emptied pose. Rollback restored main 119 and members 119 and 120. The running backend and its source were left as found. |
+
+**Remaining work.** The backend needs the single-project handling in its shared permission validator. A failed write
+can leave an optimistic change visible locally until reload. User acceptance is pending. On the corrected backend,
+select x2448b as main, split x2448a into a new pose, move it back, then reload and compare both members.
+
 ## Completion and verification record
 
 After the five stages, review the touched shared components and hooks for side literals, side-indexed layout maps,
@@ -215,5 +378,14 @@ and same-project switching. Record any unavailable target, viewer mode or browse
 | Browser checks | NOT RUN — no live baseline or disposable edit fixture was exercised in this planning pass. |
 | User acceptance | Pending for all five stages. |
 
-Update this record after each implemented stage with actual changes, commands, results, limitations, remaining work
-and manual checks for the user.
+### Final verification — 2026-11-27
+
+| Check | Result and evidence |
+| --- | --- |
+| Five shared component paths | PASS — the inspiration slot, detail controls and editor actions, tag selection, filter bindings and dialog pose operations come from their wrappers. The shared list compares the supplied navigator identity with the dialog owner and retains its legacy default owner. The default tag rows and raw filter configurations retain their existing bindings. |
+| Full Jest suite | PASS — `corepack yarn test:ci --silent` passed 973 tests in 135 suites, including the default tag rows, owner and anchor handling, snapshot state, and transfers. |
+| Build and assets | PASS — `corepack yarn build` validated the backend stats contract. Webpack reported its asset and entrypoint size warnings. `corepack yarn verify:moorhen-assets` verified all 262 files (76,158,196 bytes). The active development server's tracker was restored after the build. |
+| Source checks | PASS — targeted ESLint on the six stage 5 JavaScript files reported zero errors. Existing warnings concern an unused import and two uses of eval in the dialog, and the list's `useMemo` dependencies. `git diff --check` passed. |
+| Chrome viewer and navigation | PASS — A71EV2A loaded with Moorhen. Both navigators opened, the protein rotated, and the splitter moved 37 px with both lists and the viewer still visible. Forward and backward transfers between v1a and v2a retained their shared x0229b inspiration. One v2a-to-v3a transfer with the design ligand enabled timed out waiting for removal and reopened the source dialog. A fresh target load followed by a completed ligand render passed the forward and reverse transfers with the ligand enabled. |
+| Chrome snapshots | PASS on a disposable API fixture — switched from the legacy project snapshot to another snapshot and back. Save and Share captured snapshot state and both screenshot types locally. The shared snapshot restored 13 hit poses, five designs and a ready Moorhen viewer in a fresh tab. The first restore exposed a fixture returning an integer target in the project detail response. Repeating with the nested target returned by Django succeeded. |
+| User acceptance | Pending. On a disposable target, compare the source, destination and sibling memberships after reloading a pose move and a nested RHS tag edit. |

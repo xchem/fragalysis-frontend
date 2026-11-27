@@ -347,7 +347,8 @@ export const PoseList = memo(
     proteinsHasLoaded,
     searchSettings,
     viewConfig,
-    getComputedInspirations = undefined,
+    detailControlProps,
+    poseOperations,
     poseTransferConfig = undefined,
     poseNavigationConfig = undefined,
     ligandRepresentations = undefined,
@@ -1320,6 +1321,7 @@ export const PoseList = memo(
                 open={isObservationDialogOpen}
                 anchorEl={tagEditorAnchorEl}
                 tagEditorProps={tagEditorProps}
+                poseOperations={poseOperations}
                 ligandRepresentations={ligandRepresentations}
                 ref={tagEditorRef}
               />
@@ -1613,7 +1615,7 @@ export const PoseList = memo(
                       qualityList={qualityList}
                       vectorOnList={vectorOnList}
                       informationList={informationList}
-                      getComputedInspirations={getComputedInspirations}
+                      detailControlProps={detailControlProps}
                     />
                   </InfiniteScroll>
                 </Grid>

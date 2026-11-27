@@ -1,7 +1,7 @@
 /**
  * Created by abradley on 14/03/2018.
  */
-import React, { memo, useMemo, useCallback } from 'react';
+import React, { memo, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { colourList } from './utils/color';
 import {
@@ -45,7 +45,6 @@ import {
   setDeselectedAllByType,
   setTagEditorOpen,
   setIsTagGlobalEdit,
-  setIsLHSCmpTagEdit,
   updateMoleculeInLHSObservations,
   addToastMessage
 } from '../../../reducers/selection/actions';
@@ -54,8 +53,8 @@ import { setSortDialogOpen, setSearchStringOfHitNavigator } from './redux/action
 import { getMoleculeForId } from '../tags/redux/dispatchActions';
 import { updateLHSCompound } from '../../../reducers/api/actions';
 import { PoseList } from './poseList';
+import { persistedObservationPoseOperations } from './observationDialogPoseOperations';
 import { LHS_OBSERVATION_VIEW_CONFIG, buildObservationViewConfig } from './observationUnifiedView/viewConfigs';
-import { getDefaultComputedInspirations } from './utils/computedInspirations';
 import { TAG_META_CATEGORIES } from '../tags/utils/tagUtils';
 export const PoseListLHS = memo(({}) => {
   const dispatch = useDispatch();
@@ -207,8 +206,8 @@ export const PoseListLHS = memo(({}) => {
       setSearchString: value => dispatch(setSearchStringOfHitNavigator(value, 'lhs')),
       setIsTagGlobalEdit: value => dispatch(setIsTagGlobalEdit(value)),
       setTagEditorOpen: value => dispatch(setTagEditorOpen(value)),
-      setIsTagEditorForCurrentSide: () => dispatch(setIsLHSCmpTagEdit(true)),
-      resetTagEditorSide: () => dispatch(setIsLHSCmpTagEdit(false)),
+      setIsTagEditorForCurrentSide: () => dispatch(LHS_OBSERVATION_VIEW_CONFIG.setTagEditorOwner()),
+      resetTagEditorSide: () => dispatch(LHS_OBSERVATION_VIEW_CONFIG.resetTagEditorOwner()),
       updateTagEditorCompound: cmp => dispatch(updateLHSCompound(cmp)),
       updateMoleculeInTagEditorObservations: mol => dispatch(updateMoleculeInLHSObservations(mol)),
       setSortDialogOpen: value => dispatch(setSortDialogOpen(value)),
@@ -290,10 +289,6 @@ export const PoseListLHS = memo(({}) => {
   );
 
   const viewConfig = useMemo(() => buildObservationViewConfig(LHS_OBSERVATION_VIEW_CONFIG), []);
-  const getComputedInspirations = useCallback(
-    ({ data, observations }) => getDefaultComputedInspirations({ data, observations }),
-    []
-  );
 
   return (
     <PoseList
@@ -331,10 +326,10 @@ export const PoseListLHS = memo(({}) => {
       proteinsHasLoaded={proteinsHasLoaded}
       searchSettings={searchSettings}
       viewConfig={viewConfig}
-      getComputedInspirations={getComputedInspirations}
       isTagEditorForCurrentSide={isTagEditorForCurrentSide}
       handlers={handlers}
       instanceConfig={instanceConfig}
+      poseOperations={persistedObservationPoseOperations}
       navigatorTitle="Hit navigator"
     />
   );

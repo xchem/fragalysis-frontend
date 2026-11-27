@@ -9,6 +9,7 @@ import apiReducers from '../../../../reducers/api/apiReducers';
 import { appendFragmentDisplayList } from '../../../../reducers/selection/actions';
 import ObservationUnifiedViewWrapper from './observationUnifiedViewWrapper';
 import { COLUMN_TYPES } from './table';
+import { LHS_OBSERVATION_VIEW_CONFIG, RHS_OBSERVATION_VIEW_CONFIG } from './viewConfigs';
 
 const mockRowRender = jest.fn();
 jest.mock('@loschmidt/jsme-react', () => ({ jsmeSetup: () => {} }));
@@ -41,7 +42,8 @@ const columns = [
     minWidth: 60
   }
 ];
-const viewConfig = { kind: 'lhs', getBaseColumns: () => columns, getColumnsWithoutExtras: () => columns };
+const detailColumns = { getBaseColumns: () => columns, getColumnsWithoutExtras: () => columns };
+const viewConfig = { ...LHS_OBSERVATION_VIEW_CONFIG, ...detailColumns };
 const items = [
   { id: 100, associatedObs: [{ id: 1 }] },
   { id: 200, associatedObs: [{ id: 2 }] }
@@ -69,6 +71,31 @@ const ConnectedTable = () => {
 };
 
 describe('pose table row props', () => {
+  it.each([
+    ['hit', viewConfig, undefined, 150],
+    ['design', { ...RHS_OBSERVATION_VIEW_CONFIG, ...detailColumns }, { controlsWidth: 38 }, 172]
+  ])('uses the %s control width when fitting the detail column', (_, config, transfer, width) => {
+    expect.hasAssertions();
+    const store = legacy_createStore(combineReducers({ selectionReducers, apiReducers }));
+    const table = availableWidth => (
+      <Provider store={store}>
+        <ThemeProvider theme={getTheme()}>
+          <ObservationUnifiedViewWrapper
+            viewConfig={config}
+            poseTransferConfig={transfer}
+            items={items}
+            allSelectedMolecules={empty}
+            availableWidth={availableWidth}
+          />
+        </ThemeProvider>
+      </Provider>
+    );
+    const { rerender } = render(table(400));
+    expect(screen.getByRole('columnheader').style.width).toBe(`${width}px`);
+    rerender(table(100));
+    expect(screen.getByRole('columnheader').style.width).toBe('90px');
+  });
+
   it('keeps unchanged row props stable while the parent receives updated global selection lists', () => {
     expect.hasAssertions();
     const store = legacy_createStore(combineReducers({ selectionReducers, apiReducers }));

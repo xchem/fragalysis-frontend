@@ -2,18 +2,11 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { Checkbox, FormControl, FormControlLabel, GridLegacy as Grid, Radio, RadioGroup, TextField } from '@mui/material';
 import { makeStyles } from '../../../../../../ui/styles';
 import { FilterWrapper } from './filterWrapper';
-import {
-  setActiveCoordinateFilterSide,
-  setCoordinateFilterResults,
-  setCoordinateRadius,
-  setIsCoordinateFilterApplied,
-  setShowDisplayedMolecules,
-  setSphereCoordinate,
-  setUnifiedFilterItem
-} from '../../../../../../reducers/selection/actions';
+import { setUnifiedFilterItem } from '../../../../../../reducers/selection/actions';
 import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { ORDER } from '../constants';
 import { handleObservationFilterChange } from '../../../redux/dispatchActions';
+import { defaultFilterActions } from '../../observationFilterConfig';
 
 const useStyles = makeStyles(theme => ({
   row: {
@@ -35,7 +28,7 @@ const useStyles = makeStyles(theme => ({
 export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewConfig = {}, controlled = false, value, sorting }) => {
   const classes = useStyles();
   const dispatch = useDispatch();
-  const side = viewConfig.kind === 'rhs' ? 'rhs' : 'lhs';
+  const { observationFilterActions = defaultFilterActions } = viewConfig;
   const filterKey = viewConfig.getObservationFilterKey?.() ?? 'detail';
 
   const showDisplayedMolecules = useSelector(state =>
@@ -119,7 +112,7 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
     <FilterWrapper
       title="Advanced Search"
       onOpen={() => {
-        dispatch(setActiveCoordinateFilterSide(side));
+        dispatch(observationFilterActions.activate());
       }}
       handleReset={() => {
         if (!controlled) setFilterValue(initFilterValue);
@@ -127,11 +120,8 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
         onFilterChange(initFilterValue);
         onSortingChange(initSortingValue);
         dispatch(setUnifiedFilterItem(filterKey, initFilterValue));
-        dispatch(setShowDisplayedMolecules(true, side));
-        dispatch(setCoordinateFilterResults([], side));
-        dispatch(setIsCoordinateFilterApplied(false, side));
-        dispatch(setSphereCoordinate(null, side));
-        dispatch(setCoordinateRadius('', side));
+        dispatch(observationFilterActions.setShowDisplayed(true));
+        dispatch(observationFilterActions.clearCoordinates());
       }}
       isActive={isFilterActive()}
     >
@@ -143,7 +133,7 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
               <Checkbox
                 checked={filterValue.alwaysShowDisplayedHits}
                 onChange={e => {
-                  dispatch(setShowDisplayedMolecules(e.target.checked, side));
+                  dispatch(observationFilterActions.setShowDisplayed(e.target.checked));
                   dispatch(handleFilterChangeHandler(filterValue, 'alwaysShowDisplayedHits', e.target.checked));
                 }}
               />
@@ -160,11 +150,8 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
               <Checkbox
                 checked={filterValue.coordinateSearch}
                 onChange={e => {
-                  dispatch(setActiveCoordinateFilterSide(side));
-                  dispatch(setCoordinateFilterResults([], side));
-                  dispatch(setIsCoordinateFilterApplied(false, side));
-                  dispatch(setSphereCoordinate(null, side));
-                  dispatch(setCoordinateRadius('', side));
+                  dispatch(observationFilterActions.activate());
+                  dispatch(observationFilterActions.clearCoordinates());
                   dispatch(handleFilterChangeHandler(filterValue, 'coordinateSearch', e.target.checked));
                 }}
               />

@@ -693,8 +693,12 @@ describe('rhs navigator/review controlled filters', () => {
         expect(store.getState().previewReducers.molecule.searchStringRHS).toBe('');
         expect(screen.getByRole('row', { name: 'v1a' })).toBeInTheDocument();
         fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: 'v79a' } });
+        const focusedSearch = screen.getByPlaceholderText('Search');
+        focusedSearch.focus();
         act(() => jest.advanceTimersByTime(1000));
         expect(screen.getByRole('row', { name: 'v79a' })).toBeInTheDocument();
+        expect(screen.getByPlaceholderText('Search')).toBe(focusedSearch);
+        expect(focusedSearch).toHaveFocus();
         fireEvent.click(screen.getByRole('button', { name: 'Show all', exact: true }));
         expect(screen.getByPlaceholderText('Search')).toHaveValue('');
         expect(screen.getByRole('row', { name: 'v1a' })).toBeInTheDocument();

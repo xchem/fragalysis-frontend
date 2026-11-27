@@ -50,7 +50,6 @@ import {
   setObsInspirationDialogPoseId,
   setRhsPoseNavigationConfig,
   setIsTagGlobalEdit,
-  setIsLHSCmpTagEdit,
   updateMoleculeInLHSObservations,
   addToastMessage
 } from '../../../reducers/selection/actions';
@@ -59,6 +58,7 @@ import { setSortDialogOpen, setSearchStringOfHitNavigator } from './redux/action
 import { getMoleculeForId } from '../tags/redux/dispatchActions';
 import { setRHSCompoundsList, updateRHSCompound } from '../../../reducers/api/actions';
 import { PoseList } from './poseList';
+import { persistedObservationPoseOperations } from './observationDialogPoseOperations';
 import { ObservationInspirationDialog } from './observationInspirationDialog';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { MOL_REPRESENTATION } from '../../nglView/constants';
@@ -414,8 +414,8 @@ export const PoseListRHS = memo(({ expandHandler }) => {
       setSearchString: value => dispatch(setSearchStringOfHitNavigator(value, 'rhs')),
       setIsTagGlobalEdit: value => dispatch(setIsTagGlobalEdit(value)),
       setTagEditorOpen: value => dispatch(setTagEditorOpen(value)),
-      setIsTagEditorForCurrentSide: () => dispatch(setIsLHSCmpTagEdit(false)),
-      resetTagEditorSide: () => dispatch(setIsLHSCmpTagEdit(false)),
+      setIsTagEditorForCurrentSide: () => dispatch(RHS_REVIEW_VIEW_CONFIG.setTagEditorOwner()),
+      resetTagEditorSide: () => dispatch(RHS_REVIEW_VIEW_CONFIG.resetTagEditorOwner()),
       updateTagEditorCompound: cmp => dispatch(updateRHSObservationPose(cmp)),
       updateMoleculeInTagEditorObservations: mol => dispatch(updateMoleculeInLHSObservations(mol)),
       setSortDialogOpen: value => dispatch(setSortDialogOpen(value)),
@@ -445,6 +445,7 @@ export const PoseListRHS = memo(({ expandHandler }) => {
     context => getComputedInspirationsForPose(context, rhsSelectedTags),
     [rhsSelectedTags]
   );
+  const detailControlProps = useMemo(() => ({ getComputedInspirations }), [getComputedInspirations]);
 
   const poseTransferConfig = useMemo(() => createRhsPoseTransferConfig({
     getComputedInspirations,
@@ -493,13 +494,14 @@ export const PoseListRHS = memo(({ expandHandler }) => {
         proteinsHasLoaded={proteinsHasLoaded}
         searchSettings={searchSettings}
         viewConfig={viewConfig}
-        getComputedInspirations={getComputedInspirations}
+        detailControlProps={detailControlProps}
         poseTransferConfig={poseTransferConfig}
         poseNavigationConfig={poseNavigationConfig}
         ligandRepresentations={RHS_LIGAND_REPRESENTATIONS}
         isTagEditorForCurrentSide={isTagEditorForCurrentSide}
         handlers={handlers}
         instanceConfig={instanceConfig}
+        poseOperations={persistedObservationPoseOperations}
         expandHandler={expandHandler}
         navigatorTitle="Design navigator"
         RowDialog={RhsInspirationDialog}

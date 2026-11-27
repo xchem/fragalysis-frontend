@@ -5,9 +5,9 @@ import { TAG_META_CATEGORIES, isTagVisibleOnSide } from '../../tags/utils/tagUti
 import { selectRhsObservations } from '../utils/rhsObservations';
 
 const getAllMolecules = state => state.apiReducers.all_mol_lists;
-const getAllSelectedTags = state => state.selectionReducers.selectedTagList;
-const getLHSSelectedTags = state => state.selectionReducers.lhs_selectedTagList;
-const getRHSSelectedTags = state => state.selectionReducers.rhs_selectedTagList;
+export const getAllSelectedTags = state => state.selectionReducers.selectedTagList;
+export const getLHSSelectedTags = state => state.selectionReducers.lhs_selectedTagList;
+export const getRHSSelectedTags = state => state.selectionReducers.rhs_selectedTagList;
 const getTagFilteringMode = state => state.selectionReducers.tagFilteringMode;
 const getNoTagsReceived = state => state.apiReducers.noTagsReceived;
 const getTagList = state => state.apiReducers.tagList;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TextField, InputAdornment, IconButton } from '../../../../ui';
 import { Search } from '../../../../ui/icons';
 import { makeStyles } from '../../../../ui/styles';
@@ -45,14 +45,14 @@ const SearchField = ({
   searchIconAction = null
 }) => {
   const classes = useStyles();
-  let value = searchString ?? '';
+  const value = searchString ?? '';
+  const [draft, setDraft] = useState(value);
   const pending = useRef(null);
 
-  useEffect(() => {
-    if (resetKey === undefined) return;
-    pending.current?.cancel();
+  useLayoutEffect(() => {
+    setDraft(value);
     return () => pending.current?.cancel();
-  }, [resetKey]);
+  }, [resetKey, value]);
 
   const debounced = useMemo(
     () =>
@@ -63,12 +63,11 @@ const SearchField = ({
   );
 
   const onChangeDebounced = event => {
-    const value = event.target.value || null;
-    if (resetKey !== undefined) {
-      pending.current?.cancel();
-      pending.current = debounced;
-    }
-    debounced(value);
+    const next = event.target.value;
+    setDraft(next);
+    pending.current?.cancel();
+    pending.current = debounced;
+    debounced(next || null);
   };
 
   return (
@@ -100,8 +99,7 @@ const SearchField = ({
         }}
         onChange={onChangeDebounced}
         disabled={disabled}
-        defaultValue={value ?? ''}
-        key={resetKey === undefined ? value : `${resetKey}:${value}`}
+        value={draft}
       />
     </RichTooltip>
   );

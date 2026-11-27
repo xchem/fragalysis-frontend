@@ -13,7 +13,7 @@ import { TableResizer } from './table/tableResizer';
 import { jsmeSetup } from '@loschmidt/jsme-react';
 import RichTooltip from '../../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../../tooltip/TooltipPathContext';
-import { LHS_OBSERVATION_VIEW_CONFIG } from './viewConfigs';
+import { getDetailControlsWidth, LHS_OBSERVATION_VIEW_CONFIG } from './viewConfigs';
 import { COLUMN_TYPES } from './table';
 import { hasObservationMembership } from '../../../../reducers/selection/selectionMembership';
 import { getAdjacentPoses } from '../poseTransfer';
@@ -60,10 +60,6 @@ const useStyles = makeStyles(theme => ({
 const DETAIL_WIDTH_BUFFER = 6;
 const DETAIL_TEXT_ACTION_BUFFER = 28;
 const TABLE_WIDTH_RESERVE = 10;
-const DETAIL_CONTROLS_WIDTH = {
-  lhs: 116,
-  rhs: 100
-};
 const BASE_ROW_HEIGHT = 54;
 const DISABLED_HEADER_TOOLTIP_COLUMNS = new Set(['detail', 'molecule']);
 
@@ -155,7 +151,7 @@ const ObservationUnifiedViewWrapper = memo(
         onPoseVisuallyReady,
         handleSetTagEditorAnchorEl,
         availableWidth = 0,
-        getComputedInspirations = undefined
+        detailControlProps
       },
       outsideRef
     ) => {
@@ -180,8 +176,7 @@ const ObservationUnifiedViewWrapper = memo(
 
           return Math.max(maxWidth, Math.max(codeWidth, displayNameWidth) + DETAIL_TEXT_ACTION_BUFFER);
         }, 0);
-        const controlsWidth = (DETAIL_CONTROLS_WIDTH[viewConfig.kind] || DETAIL_CONTROLS_WIDTH.lhs) +
-          (poseTransferConfig?.controlsWidth || 0);
+        const controlsWidth = getDetailControlsWidth(viewConfig, poseTransferConfig);
 
         return Math.ceil(maxTextWidth + controlsWidth + DETAIL_WIDTH_BUFFER);
       }, [aliasOrder, items, poseTransferConfig, viewConfig]);
@@ -337,7 +332,7 @@ const ObservationUnifiedViewWrapper = memo(
                   displayImageWidth={displayImageSize.width}
                   onDetailHeightChange={handleDetailHeightChange}
                   viewConfig={viewConfig}
-                  getComputedInspirations={getComputedInspirations}
+                  detailControlProps={detailControlProps}
                   previousPose={previousPose}
                   nextPose={nextPose}
                   poseTransferConfig={poseTransferConfig}

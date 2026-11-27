@@ -142,18 +142,23 @@ export const createRhsReviewItems = (poses, datasetIdsByObservation) => {
 export const searchRhsObservations = (searchTerm, observations, poses, settings, searchObservations) => {
   const term = searchTerm?.toLowerCase().trim();
   if (!term) return observations;
-  const matched = new Set(searchObservations(searchTerm, observations, settings).map(observation => observation.id));
+  const matched = new Set(searchObservations(term, observations, settings).map(observation => observation.id));
   const visible = new Set(observations.map(observation => observation.id));
   const searchBy = settings?.searchBy || {};
+  const containsTerm = value => value?.toLowerCase().includes(term);
+  // Split designs can all inherit the same upload name. Prefer a matching design name over that shared label.
+  const matchesDesignName =
+    searchBy.shortcode !== false && poses.some(pose => containsTerm(getRhsPoseObservation(pose)?.virtual_name));
   poses.forEach(pose => {
     const associated = pose.associatedObs || [];
     const main = getRhsPoseObservation(pose);
     if (!associated.some(observation => visible.has(observation.id))) return;
-    const containsTerm = values => values.filter(Boolean).some(value => value.toLowerCase().includes(term));
+    const shortcodes = [main?.virtual_name, main?.code];
+    if (pose.parent_pose_id == null || !matchesDesignName) shortcodes.push(pose.code, pose.display_name);
     const matches =
-      (searchBy.shortcode !== false && containsTerm([pose.code, pose.display_name, main?.code, main?.virtual_name])) ||
-      (searchBy.compoundId !== false && containsTerm([pose.main_site_observation_cmpd_code, main?.compound_code])) ||
-      (searchBy.aliases !== false && containsTerm((main?.identifiers || []).map(identifier => identifier?.name)));
+      (searchBy.shortcode !== false && shortcodes.some(containsTerm)) ||
+      (searchBy.compoundId !== false && [pose.main_site_observation_cmpd_code, main?.compound_code].some(containsTerm)) ||
+      (searchBy.aliases !== false && (main?.identifiers || []).some(identifier => containsTerm(identifier?.name)));
     if (matches)
       associated.forEach(observation => {
         if (visible.has(observation.id)) matched.add(observation.id);

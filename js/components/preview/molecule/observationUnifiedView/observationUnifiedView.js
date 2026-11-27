@@ -99,7 +99,7 @@ const ObservationUnifiedView = memo(
         displayImageWidth = imageWidth,
         onDetailHeightChange = undefined,
         viewConfig = LHS_OBSERVATION_VIEW_CONFIG,
-        getComputedInspirations = undefined,
+        detailControlProps,
         previousPose = null,
         nextPose = null,
         poseTransferConfig,
@@ -391,7 +391,7 @@ const ObservationUnifiedView = memo(
                   observations={observations}
                   ligandRepresentations={ligandRepresentations}
                   viewConfig={viewConfig}
-                  getComputedInspirations={getComputedInspirations}
+                  detailControlProps={detailControlProps}
                   previousPose={previousPose}
                   nextPose={nextPose}
                   poseTransferConfig={poseTransferConfig}

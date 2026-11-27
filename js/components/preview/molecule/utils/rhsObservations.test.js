@@ -145,4 +145,21 @@ describe('rhs observation data across datasets', () => {
       sorted.sort(createPoseListComparator({ sortOption: 'CANONSITE_NUMBER', ascending: true }, tags, []))
     ).not.toThrow();
   });
+
+  it('finds the displayed design when its name is also part of the shared upload name', () => {
+    expect.hasAssertions();
+    const observations = ['v1a', 'v2a', 'v3a'].map((virtual_name, id) => ({ id, code: null, virtual_name }));
+    const upload = 'openbind_a71ev2a_c1_scaffolds';
+    const data = buildRhsObservationData({
+      observations,
+      poses: [{ id: 'rhs-tag-1', code: upload, display_name: upload, associatedObs: observations }]
+    });
+    const search = (term, visible = observations, shortcode = true) =>
+      searchRhsObservations(term, visible, data.poses, { searchBy: { shortcode } }, () => []);
+    expect(search('V2')).toStrictEqual([observations[1]]);
+    expect(search(' v2a ')).toStrictEqual([observations[1]]);
+    expect(search('v2a', [observations[0]])).toStrictEqual([]);
+    expect(search('scaffolds')).toStrictEqual(observations);
+    expect(search('v2a', observations, false)).toStrictEqual([]);
+  });
 });
