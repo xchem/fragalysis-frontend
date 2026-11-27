@@ -24,7 +24,6 @@ import { extractTargetFromURLParam } from '../utils';
 import { LoadingContext } from '../../loading';
 import { DJANGO_CONTEXT } from '../../../utils/djangoContext';
 import { ObservationsDialog } from './observationsDialog';
-import { ObservationInspirationDialog } from './observationInspirationDialog';
 import { poseListsDiffer, useScrollToSelectedPose } from './useScrollToSelectedPose';
 import { SearchSettingsDialog } from './searchSettingsDialog';
 import { TOAST_LEVELS } from '../../toast/constants';
@@ -356,6 +355,7 @@ export const PoseList = memo(
     handlers = {},
     instanceConfig = {},
     expandHandler = null,
+    RowDialog,
     renderListOverlay = undefined,
     sortingConfig = undefined,
     observationResult = undefined,
@@ -386,7 +386,6 @@ export const PoseList = memo(
     const observationsDialogSide = useSelector(state => state.selectionReducers.observationsDialogSide);
     const poseIdForObservationsDialog = useSelector(state => state.selectionReducers.poseIdForObservationsDialog);
     const instanceSide = instanceConfig.instanceSide || 'lhs';
-    const isObsInspirationDialogOpen = useSelector(state => state.selectionReducers.isObsInspirationDialogOpen);
 
     const [localAscending, setLocalAscending] = useState(true);
     const ascending = sortingConfig?.value.ascending ?? localAscending;
@@ -478,7 +477,6 @@ export const PoseList = memo(
     const majorViewStage = getNglView(VIEWS.MAJOR_VIEW) && getNglView(VIEWS.MAJOR_VIEW).stage;
 
     const tagEditorRef = useRef();
-    const inspirationDialogRef = useRef();
     const scrollBarRef = useRef();
     const hitNavigatorRef = useRef();
     const [tagEditorAnchorEl, setTagEditorAnchorEl] = useState(null);
@@ -1327,16 +1325,7 @@ export const PoseList = memo(
               />
             </TooltipPathProvider>
           )}
-          {isObsInspirationDialogOpen && instanceSide === 'rhs' && (
-            <TooltipPathProvider path="observationInspirationDialog">
-              <ObservationInspirationDialog
-                open={isObsInspirationDialogOpen}
-                anchorEl={tagEditorAnchorEl}
-                ligandRepresentations={ligandRepresentations}
-                ref={inspirationDialogRef}
-              />
-            </TooltipPathProvider>
-          )}
+          {RowDialog && <RowDialog anchorEl={tagEditorAnchorEl} />}
           {isTagEditorOpen && isTagEditorForCurrentSide && !!tagEditorAnchorEl && (
             <TagEditor
               {...tagEditorProps}

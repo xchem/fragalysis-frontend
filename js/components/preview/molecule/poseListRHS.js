@@ -1,7 +1,7 @@
 /**
  * Created by abradley on 14/03/2018.
  */
-import React, { memo, useMemo, useEffect, useCallback } from 'react';
+import React, { memo, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { createUuid } from '../../../utils/uuid';
 import { VIEWER_ENGINE } from '../../../config/viewer';
@@ -59,6 +59,7 @@ import { setSortDialogOpen, setSearchStringOfHitNavigator } from './redux/action
 import { getMoleculeForId } from '../tags/redux/dispatchActions';
 import { setRHSCompoundsList, updateRHSCompound } from '../../../reducers/api/actions';
 import { PoseList } from './poseList';
+import { ObservationInspirationDialog } from './observationInspirationDialog';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { MOL_REPRESENTATION } from '../../nglView/constants';
 import { getComputedInspirationsForPose } from './utils/computedInspirations';
@@ -117,6 +118,23 @@ const RHS_LIGAND_REPRESENTATIONS = [
     }
   }
 ];
+
+const RhsInspirationDialog = memo(({ anchorEl }) => {
+  const open = useSelector(state => state.selectionReducers.isObsInspirationDialogOpen);
+  const dialogRef = useRef();
+  if (!open) return null;
+
+  return (
+    <TooltipPathProvider path="observationInspirationDialog">
+      <ObservationInspirationDialog
+        ref={dialogRef}
+        open={open}
+        anchorEl={anchorEl}
+        ligandRepresentations={RHS_LIGAND_REPRESENTATIONS}
+      />
+    </TooltipPathProvider>
+  );
+});
 
 const updateRHSObservationPose = pose => (dispatch, getState) => {
   const observation = getRhsPoseObservation(pose);
@@ -484,6 +502,7 @@ export const PoseListRHS = memo(({ expandHandler }) => {
         instanceConfig={instanceConfig}
         expandHandler={expandHandler}
         navigatorTitle="Design navigator"
+        RowDialog={RhsInspirationDialog}
         renderListOverlay={renderReviewButton}
         sortingConfig={sortingConfig}
         observationResult={observationResult}

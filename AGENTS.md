@@ -74,6 +74,16 @@ permission. A general request to fix a nearby bug is not implicit permission to 
   all native resources are isolated solely because hosts have separate stores. See
   `docs/moorhen-1.2-beta-review.md` for the beta host, bulk ligand API and review-card detector.
 
+## Shared LHS and RHS components
+
+- Use the same component implementation for corresponding LHS (hit) and RHS (design) interfaces. Each side's wrapper
+  supplies its data, appearance, and behaviour through props such as column definitions, labels, placement, action
+  handlers, and optional controls or dialogs.
+- Shared components and their hooks act on the capabilities they receive. For example, a toolbar renders an optional
+  control when its wrapper supplies one. Keep decisions based on LHS or RHS identity in the wrappers or their
+  side-specific configuration. A shared component may compare an instance identifier with a dialog's owner to keep
+  the dialog attached to the navigator that opened it.
+
 ## Snapshot and state contracts
 
 Snapshot behaviour is the highest-risk area. Always inspect

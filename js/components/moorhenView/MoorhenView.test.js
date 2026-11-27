@@ -142,6 +142,7 @@ describe('embedded Moorhen viewport', () => {
       expect(observers).toHaveLength(2);
       const observer = observers[1];
       const panel = document.getElementById('major_view');
+      expect(getComputedStyle(panel).isolation).toBe('isolate');
       const canvas = view.getByTestId('webgl-canvas');
       const adapter = MoorhenViewerAdapter.mock.results[0].value;
       expect(adapter.setParameters).toHaveBeenCalledWith(expect.objectContaining(initialState.nglReducers.viewParams));

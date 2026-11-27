@@ -253,6 +253,8 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
         data-initial-view-status={sceneVisible ? 'ready' : 'preparing'}
         sx={{
           position: 'relative',
+          // Keep native menus, labels and the status badge in the viewer's stacking context.
+          isolation: 'isolate',
           width: '100%',
           height: '100%',
           minHeight: 1,
