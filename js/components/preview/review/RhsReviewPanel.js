@@ -10,6 +10,7 @@ import { useRhsReviewData } from './useRhsReviewData';
 import { VIEWS } from '../../../constants/constants';
 import { NglContext } from '../../nglView/nglProvider';
 import { ReviewGrid } from './ReviewGrid';
+import { RhsReviewCard } from './ReviewCardView';
 import { ReviewInteractionImage } from './ReviewInteractionImage';
 import { ReviewContactAnalysis } from '../../../viewer/contacts/reviewContactAnalysis';
 import { ReviewCenterButton } from './ReviewCenterButton';
@@ -62,7 +63,10 @@ export const RhsReviewPanel = () => {
     [scope, viewer]
   );
   useEffect(() => () => analysis.dispose(), [analysis]);
-  const renderImage = useCallback(item => <ReviewInteractionImage item={item} analysis={analysis} />, [analysis]);
+  const renderImage = useCallback(
+    (item, sceneKey) => <ReviewInteractionImage item={item} analysis={analysis} sceneKey={sceneKey} />,
+    [analysis]
+  );
   const result = useRhsObservationResult();
   const model = useRhsReviewData(result);
   const { items, scoreDefinitions } = model;
@@ -98,6 +102,8 @@ export const RhsReviewPanel = () => {
         <Typography>No designs to review.</Typography>
       ) : (
         <ReviewGrid
+          key={'grid-' + scope}
+          Card={RhsReviewCard}
           scale={cardSizePercent / 100}
           items={items}
           renderHeading={renderHeading}

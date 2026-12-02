@@ -28,6 +28,34 @@ const configure = state =>
   });
 
 describe('review snapshot settings', () => {
+  it('whitelists card settings before cloning, deduplicates map IDs and drops unusable cameras', () => {
+    expect.hasAssertions();
+    const native = {};
+    native.self = native;
+    const camera = { origin: [3, 2, 1], quat4: [0, 0, 0, -1], zoom: 1.5 };
+    const state = rootReducer(undefined, {});
+    state.selectionReducers = {
+      ...state.selectionReducers,
+      review: {
+        ...state.selectionReducers.review,
+        cardViews: {
+          7: { mode: '3D', enabledMapIds: [2, '2', null, 3, native], camera: { ...camera, native }, native },
+          8: { mode: '2D', camera: { ...camera, origin: [0, NaN, 3] } },
+          9: { mode: 'unknown', camera: { ...camera, zoom: 0 } },
+          10: { camera: { ...camera, quat4: [0, 0, 0, 0] } }
+        }
+      }
+    };
+    const saved = createSnapshotStateForSaving(state);
+    expect(saved.selectionReducers.review.cardViews).toStrictEqual({
+      7: { mode: '3D', enabledMapIds: ['2', '3'], camera },
+      8: { mode: '2D' }
+    });
+    expect(rootReducer(undefined, setEntireState(saved)).selectionReducers.review.cardViews).toStrictEqual(
+      saved.selectionReducers.review.cardViews
+    );
+  });
+
   it('saves only card and member IDs and drops previous interaction mode when loading an old snapshot', () => {
     expect.hasAssertions();
     const base = rootReducer(undefined, { type: 'init' });

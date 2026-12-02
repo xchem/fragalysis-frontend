@@ -497,7 +497,9 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       ].filter(Boolean);
       const mapResults = await Promise.allSettled(
         mapRequests.map(request =>
-          this.loadMap(request.source, { ...request, ext: 'map', reuseDensityContour: true })
+          this.loadMap(request.source, {
+            ...request, ext: 'map', reuseDensityContour: true, fetchOptions: options.fetchOptions
+          })
         )
       );
       const failedMap = mapResults.find(result => result.status === 'rejected');

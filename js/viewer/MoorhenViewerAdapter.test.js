@@ -1430,6 +1430,30 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(draw).toHaveBeenCalledTimes(4);
   });
 
+  it('cancels an event-only density download and drains its queued removal before the next load', async () => {
+    expect.hasAssertions();
+    const { adapter, map } = createAdapter();
+    const controller = new AbortController();
+    const target = { OBJECT_TYPE: 'DENSITY', name: 'inspiration-event-2', render_event: true, event_url: '/2.ccp4' };
+    const fetchMap = jest.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('Cancelled event map')), { once: true });
+    }));
+    global.fetch = fetchMap;
+    const loading = adapter.loadObject({ target, fetchOptions: { signal: controller.signal } });
+    expect(fetchMap).toHaveBeenCalledWith('/2.ccp4', { credentials: 'same-origin', signal: controller.signal });
+    const removing = adapter.removeObjects(target.name);
+    controller.abort();
+    fetchMap.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => createCcp4Map().buffer });
+    const next = adapter.loadObject({ target });
+    await expect(loading).rejects.toThrow('Cancelled event map');
+    await removing;
+    await next;
+    expect(adapter.getObject(target.name)).toBe(map);
+    await adapter.removeObjects(target.name);
+    expect(map.delete).toHaveBeenCalledTimes(1);
+    expect(adapter.getObject(target.name)).toBeUndefined();
+  });
+
   it('drains native map redraws and prevents delayed callbacks recreating deleted buffers', async () => {
     expect.hasAssertions();
     const map = createMap();

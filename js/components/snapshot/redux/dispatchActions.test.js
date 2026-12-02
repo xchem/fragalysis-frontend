@@ -1,7 +1,13 @@
 import configureStore from 'redux-mock-store';
 import { applyMiddleware, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
-import { changeSnapshot, createNewSnapshot } from './dispatchActions';
+import {
+  changeSnapshot,
+  createNewSnapshot,
+  createNewSnapshotWithoutStateModification,
+  getCleanStateForSnapshot
+} from './dispatchActions';
+import { bindCardCamera } from '../../preview/review/reviewCardCameras';
 import { api, METHOD } from '../../../utils/api';
 import ViewerAdapter from '../../../viewer/ViewerAdapter';
 import { VIEWS } from '../../../constants/constants';
@@ -13,7 +19,12 @@ import { getPdb } from '../../nglView/renderingFile';
 import { setSnapshotLoadingInProgress } from '../../../reducers/api/actions';
 import { setDatasetsStateFromSnapshot } from '../../datasets/redux/actions';
 import { setCurrentSnapshot } from '../../projects/redux/actions';
-import { setSwitchingSnapshotWithinProject, setIsLoadingSnapshotDialog, setSharedSnapshot } from './actions';
+import {
+  setSwitchingSnapshotWithinProject,
+  setIsLoadingSnapshotDialog,
+  setSharedSnapshot,
+  setListOfSnapshots
+} from './actions';
 import { setEntireState } from '../../../reducers/actions';
 import { rootReducer } from '../../../reducers/rootReducer';
 import { normalizeReviewSettings, SET_REVIEW_SETTINGS } from '../../../constants/reviewSettings';
@@ -62,6 +73,87 @@ const flush = async () => {
 };
 
 describe('snapshot creation persistence', () => {
+  it('samples two card cameras at save time and ignores a retired viewer after restore', () => {
+    expect.hasAssertions();
+    const store = legacy_createStore(rootReducer, applyMiddleware(thunk));
+    const cardViews = { 7: { mode: '3D', enabledMapIds: ['2'] }, 8: { mode: '3D', enabledMapIds: ['9'] } };
+    store.dispatch({ type: SET_REVIEW_SETTINGS, settings: { cardViews } });
+    const card = (id, zoom) => {
+      const position = { origin: [id, 1, 4], quat4: [1, 0, 0, 0], zoom };
+      const viewer = {
+        getRenderedOrientation: () => position,
+        addOrientationChangeHandler: jest.fn(),
+        removeOrientationChangeHandler: jest.fn()
+      };
+      const detach = bindCardCamera(store, id, 0, undefined).attach(viewer);
+      return { position, detach, changed: viewer.addOrientationChangeHandler.mock.calls[0][0] };
+    };
+    const a = card(7, 1);
+    const b = card(8, 2);
+    try {
+      b.detach(); // An offscreen card keeps its camera.
+      a.changed();
+      a.position.zoom = 3; // Save before the queued gesture-completion callback.
+      const saved = store.dispatch(getCleanStateForSnapshot());
+      const expected = {
+        7: { ...cardViews[7], camera: a.position },
+        8: { ...cardViews[8], camera: b.position }
+      };
+      expect(saved.selectionReducers.review.cardViews).toStrictEqual(expected);
+      store.dispatch(setEntireState(saved));
+      expect(store.getState().selectionReducers.review.cardViews).toStrictEqual(expected);
+      a.position.zoom = 9;
+      a.detach();
+      expect(store.dispatch(getCleanStateForSnapshot()).selectionReducers.review.cardViews[7].camera.zoom).toBe(3);
+    } finally {
+      a.detach();
+      b.detach();
+    }
+  });
+
+  it('completes Share after both images and the card state have uploaded together', async () => {
+    expect.hasAssertions();
+    const uploads = [];
+    api.mockImplementation(input => {
+      if (input.url.includes('screenshots/') || input.url.includes('snapshot_state/')) {
+        const job = deferred();
+        uploads.push({ ...input, ...job });
+        return job.promise;
+      }
+      return Promise.resolve({ data: { id: 11, count: 1 } });
+    });
+    const store = legacy_createStore(rootReducer, applyMiddleware(thunk));
+    store.dispatch(setListOfSnapshots([]));
+    const state = store.dispatch(getCleanStateForSnapshot());
+    try {
+      let done = false;
+      const pending = store
+        .dispatch(
+          createNewSnapshotWithoutStateModification({
+            session_project: 7,
+            state,
+            imageFullScreen: 'full',
+            imageNgl: 'preview'
+          })
+        )
+        .then(() => {
+          done = true;
+        });
+      await flush();
+      expect(uploads.map(call => call.data.screenshot ?? call.data.state)).toStrictEqual(['full', 'preview', state]);
+      uploads[2].resolve({});
+      uploads[0].resolve({});
+      await flush();
+      expect(done).toBe(false);
+      uploads[1].resolve({});
+      await pending;
+      expect(done).toBe(true);
+    } finally {
+      uploads.forEach(job => job.resolve({}));
+      api.mockReset();
+    }
+  });
+
   it('reports a state upload failure and clears loading without acknowledging a saved snapshot', async () => {
     expect.hasAssertions();
     const state = rootReducer(undefined, {});
@@ -341,6 +433,10 @@ describe('in-place snapshot switching', () => {
       orderingBySide: { rhs: { sortOption: `SCORE:${metric}`, ascending: false } },
       scoreDisplay: { headerMetric: metric, overrides: { 7: other } },
       diagramMembers: { 7: '9' },
+      cardViews: {
+        7: { mode: '3D', enabledMapIds: ['9'], camera: { origin: [1, 2, 3], quat4: [0, 0, 0, 1], zoom: 2 } },
+        8: { mode: '2D', camera: { origin: [3, 5, 6], quat4: [0, 0, 1, 0], zoom: 1 } }
+      },
       ligandGroups: {
         groups: [
           { id: '7', members: ['9'] },
@@ -356,7 +452,8 @@ describe('in-place snapshot switching', () => {
       cardSizePercent: 90,
       orderingBySide: { rhs: { sortOption: 'MOLECULAR_WEIGHT', ascending: true } },
       scoreDisplay: { headerMetric: other, overrides: { 91: metric } },
-      diagramMembers: { 91: 91 }
+      diagramMembers: { 91: 91 },
+      cardViews: { 7: { mode: 'Interactions' }, 91: { mode: '3D', enabledMapIds: ['17'] } }
     });
     const saves = [a, b].map(review =>
       createSnapshotStateForSaving({
@@ -365,6 +462,7 @@ describe('in-place snapshot switching', () => {
       })
     );
     const legacy = destinationState();
+    legacy.selectionReducers.review = { diagramMembers: { 8: '22' } };
     api.mockImplementation(({ url }) => {
       const id = Number(url.match(/\/(\d+)\/?$/)[1]);
       if (!url.includes('/snapshot_state/')) return Promise.resolve(responseFor(id, legacy));
@@ -375,7 +473,7 @@ describe('in-place snapshot switching', () => {
     for (const [id, expected] of [
       [1, a],
       [2, b],
-      [3, normalizeReviewSettings()],
+      [3, normalizeReviewSettings(legacy.selectionReducers.review)],
       [1, a]
     ]) {
       await store.dispatch(changeSnapshot(7, id, null));

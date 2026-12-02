@@ -5,6 +5,7 @@ import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { selectionReducers } from '../../../reducers/selection/selectionReducers';
 import { ReviewInteractionImage } from './ReviewInteractionImage';
+import { ReviewCardViewProvider } from './ReviewCardView';
 import { reloadSelectionReducer } from '../../../reducers/selection/actions';
 
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: {} }));
@@ -38,13 +39,15 @@ describe('individual Review interaction views', () => {
     const analysis = { acquire: jest.fn() };
     render(
       <Provider store={store}>
-        <ReviewInteractionImage item={item} analysis={analysis} />
+        <ReviewCardViewProvider id={item.id}>
+          <ReviewInteractionImage item={item} analysis={analysis} />
+        </ReviewCardViewProvider>
       </Provider>
     );
     expect(screen.getByText('Inspiration · retired-hit')).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('saved inspiration is unavailable');
     expect(analysis.acquire).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Show 2D structure for Design 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '2D' }));
     expect(screen.getByText('Structure')).toBeVisible();
   });
 
@@ -76,13 +79,15 @@ describe('individual Review interaction views', () => {
     const mount = () =>
       render(
         <Provider store={store}>
-          <ReviewInteractionImage item={item} analysis={analysis} />
+          <ReviewCardViewProvider id={item.id}>
+            <ReviewInteractionImage item={item} analysis={analysis} />
+          </ReviewCardViewProvider>
         </Provider>
       );
     try {
       const instance = mount();
       expect(screen.getByText('Structure')).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Show interactions for Design 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Interactions' }));
       expect(screen.getByRole('button', { name: 'Previous diagram member' })).toBeDisabled();
       expect(analysis.acquire).not.toHaveBeenCalled();
       act(() => notify([{ isIntersecting: true }]));
@@ -103,7 +108,7 @@ describe('individual Review interaction views', () => {
       instance.unmount();
       mount();
       expect(screen.getByText(/coordinates are missing/)).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Show 2D structure for Design 1' }));
+      fireEvent.click(screen.getByRole('button', { name: '2D' }));
       expect(store.getState().selectionReducers.review.diagramMembers).toStrictEqual({});
     } finally {
       global.IntersectionObserver = original;

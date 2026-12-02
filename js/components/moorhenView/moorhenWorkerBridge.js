@@ -34,7 +34,8 @@ export const installMoorhenWorkerBridge = async ({
   const assetBaseUrl = new URLConstructor(`${removeTrailingSlash(assetUrl)}/`, pageUrl).href;
   const workerScriptUrl = new URLConstructor(MOORHEN_WORKER_SCRIPT, assetBaseUrl).href;
 
-  if (new URLConstructor(workerScriptUrl).origin === pageUrl.origin) {
+  // An about:blank card inherits its creator's origin, while its URL has no origin.
+  if (new URLConstructor(workerScriptUrl).origin === (globalObject.origin || pageUrl.origin)) {
     return () => {};
   }
 
@@ -55,7 +56,7 @@ export const installMoorhenWorkerBridge = async ({
     const NativeWorker = globalObject.Worker;
 
     function MoorhenWorker(scriptUrl, options) {
-      const requestedUrl = new URLConstructor(String(scriptUrl), pageUrl).href;
+      const requestedUrl = new URLConstructor(String(scriptUrl), globalObject.document?.baseURI || pageUrl).href;
       return new NativeWorker(requestedUrl === workerScriptUrl ? bridgedWorkerUrl : scriptUrl, options);
     }
 

@@ -11,6 +11,7 @@ import { setOrientationByInteraction } from '../../reducers/ngl/dispatchActions'
 import { viewerConfig } from '../../config/viewer';
 import { createViewerInitializationTelemetry } from '../../viewer/viewerTelemetry';
 import { installMoorhenWorkerBridge } from './moorhenWorkerBridge';
+import { createMemoryStorage } from './moorhenStorage';
 import { useInitialViewerPresentation } from './useInitialViewerPresentation';
 import { useMoorhenInteractionPreferences } from './useMoorhenInteractionPreferences';
 import { NGL_VIEW_DEFAULT_VALUES } from '../nglView/constants';
@@ -20,20 +21,6 @@ import { normaliseMoorhenColour } from '../../viewer/moorhenAdapterUtils';
 const assetRoot = `${moorhenProofConfig.assetUrl}/MoorhenAssets`;
 
 const MOORHEN_INITIALIZATION_TIMEOUT_MS = 300000;
-
-const createMemoryStorage = () => {
-  const items = new Map();
-  return {
-    clear: async () => items.clear(),
-    getItem: async key => (items.has(key) ? items.get(key) : null),
-    keys: async () => Array.from(items.keys()),
-    removeItem: async key => items.delete(key),
-    setItem: async (key, value) => {
-      items.set(key, value);
-      return value;
-    }
-  };
-};
 
 const getMoorhenInitializationState = store => {
   const { cootInitialized, userPreferencesMounted } = store.getState().generalStates;

@@ -6,10 +6,12 @@ import { normalizeUrlForCurrentProtocol } from '../../nglView/generatingObjects'
 import { useRDKit } from '../../rdkit/RDKitContext';
 import { ReviewContactDiagram } from './ReviewContactDiagram';
 import { ReviewLigandImage } from './ReviewLigandImage';
+import { Review3DImage } from './Review3DImage';
+import { useCardView } from './ReviewCardView';
 
 const useStyles = makeStyles({
   root: { position: 'relative', width: '100%', height: '100%', minWidth: 0, display: 'flex', flexDirection: 'column' },
-  toggle: { position: 'absolute', right: 0, top: 0, zIndex: 1 },
+  toggle: { display: 'flex', justifyContent: 'flex-end', gap: 2, flexShrink: 0, marginBottom: 2 },
   button: {
     font: 'inherit',
     fontSize: 12,
@@ -19,6 +21,7 @@ const useStyles = makeStyles({
     borderRadius: 3,
     padding: '2px 6px',
     cursor: 'pointer',
+    '&[aria-pressed="true"]': { background: '#3f51b5', borderColor: '#3f51b5', color: 'white' },
     '&:disabled': { opacity: 0.45, cursor: 'default' }
   },
   nav: {
@@ -145,31 +148,43 @@ function ContactView({ member, analysis }) {
   );
 }
 
-export function ReviewInteractionImage({ item, analysis }) {
+export function ReviewInteractionImage({ item, analysis, sceneKey }) {
   const classes = useStyles();
   const dispatch = useDispatch();
   const selected = useSelector(state => state.selectionReducers.review?.diagramMembers?.[item.id]);
+  const { camera, mode, selectMode } = useCardView();
   const members = [
     item,
     ...(item.inspirations || []),
     ...(item.missingInspirationIds || []).map(id => ({ id, label: id }))
   ];
-  const current = members.findIndex(member => member.id === selected);
+  const current = members.findIndex(member => member.id === (selected ?? item.id));
   const member = members[current];
   const change = id => dispatch(setMember(item.id, id));
+  const changeMode = next => {
+    if (next === mode) return;
+    selectMode(next);
+    if (next === 'Interactions' && selected == null) change(item.id);
+    if (next === '2D' && selected != null) change(null);
+  };
   return (
     <div className={classes.root}>
-      <div className={classes.toggle}>
-        <button
-          className={classes.button}
-          type="button"
-          aria-label={`Show ${selected ? '2D structure' : 'interactions'} for ${item.label}`}
-          onClick={() => change(selected ? null : item.id)}
-        >
-          {selected ? '2D' : 'Interactions'}
-        </button>
+      <div className={classes.toggle} role="group" aria-label={`View mode for ${item.label}`}>
+        {['2D', 'Interactions', '3D'].map(option => (
+          <button
+            key={option}
+            className={classes.button}
+            type="button"
+            aria-pressed={option === mode}
+            onClick={() => changeMode(option)}
+          >
+            {option}
+          </button>
+        ))}
       </div>
-      {selected ? (
+      {mode === '3D' ? (
+        <Review3DImage key={sceneKey} item={item} camera={camera} />
+      ) : mode === 'Interactions' ? (
         <>
           <div className={classes.nav} aria-label="Interaction diagram member">
             <button
@@ -204,7 +219,9 @@ export function ReviewInteractionImage({ item, analysis }) {
           )}
         </>
       ) : (
-        <ReviewLigandImage item={item} />
+        <div className={classes.content}>
+          <ReviewLigandImage item={item} />
+        </div>
       )}
     </div>
   );

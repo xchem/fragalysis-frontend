@@ -8,6 +8,8 @@ import { DEFAULT_RHS_POSE_NAVIGATION_CONFIG, normalizeRhsPoseNavigationConfig } 
 import {
   SET_REVIEW_SETTINGS,
   SET_REVIEW_OWNERSHIP,
+  UPDATE_REVIEW_CARD,
+  normalizeCardView,
   normalizeReviewSettings,
   normalizeReviewOwnership,
   normalizeReviewSelection
@@ -144,9 +146,19 @@ const leaveRhsActiveOnly = state =>
 
 export function selectionReducers(state = INITIAL_STATE, action = {}) {
   switch (action.type) {
+    case UPDATE_REVIEW_CARD: {
+      if ((state.reviewRevision || 0) !== action.revision) return state;
+      const review = state.review || normalizeReviewSettings();
+      const previous = review.cardViews?.[action.id];
+      const next = normalizeCardView({ ...previous, ...action.settings });
+      if (JSON.stringify(previous || {}) === JSON.stringify(next)) return state;
+      return { ...state, review: { ...review, cardViews: { ...review.cardViews, [action.id]: next } } };
+    }
+
     case SET_REVIEW_SETTINGS: {
       const previous = state.review || normalizeReviewSettings();
-      const next = normalizeReviewSettings({ ...previous, ...action.settings });
+      const next = normalizeReviewSettings({ ...previous, cardViews: undefined, ...action.settings });
+      if (!Object.hasOwn(action.settings, 'cardViews')) next.cardViews = previous.cardViews;
       if (JSON.stringify(next.orderingBySide) === JSON.stringify(previous.orderingBySide)) {
         next.orderingBySide = previous.orderingBySide;
       }
@@ -163,7 +175,8 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
         next.cardSizePercent === previous.cardSizePercent &&
         next.orderingBySide === previous.orderingBySide &&
         next.diagramMembers === previous.diagramMembers &&
-        next.scoreDisplay === previous.scoreDisplay
+        next.scoreDisplay === previous.scoreDisplay &&
+        next.cardViews === previous.cardViews
       )
         return state;
       return { ...state, review: { ...next, ligandGroups: previous.ligandGroups } };

@@ -4,6 +4,8 @@ import { makeStyles } from '../../../ui/styles';
 import { ReviewInspirationImage } from './ReviewInspirationImage';
 import { ReviewCenterButton } from './ReviewCenterButton';
 import { ReviewObservationLink } from './ReviewObservationLink';
+import { useCardView } from './ReviewCardView';
+import { EventMapControl } from './ReviewEventMap';
 
 const WIDTH = 144;
 const GAP = 8;
@@ -27,6 +29,7 @@ const useStyles = makeStyles({
 
 export const ReviewInspirations = ({ item }) => {
   const classes = useStyles();
+  const showMaps = useCardView()?.in3D && Boolean(item.inspirations?.length || item.missingInspirationIds?.length);
   const members = useMemo(
     () => [...(item.inspirations || []), ...(item.missingInspirationIds || []).map(id => ({ id, unavailable: true }))],
     [item.inspirations, item.missingInspirationIds]
@@ -55,13 +58,18 @@ export const ReviewInspirations = ({ item }) => {
   const start = Math.max(0, Math.floor(left / STRIDE) - 1);
   const end = viewport.width ? Math.min(members.length, Math.ceil((left + viewport.width) / STRIDE) + 1) : 0;
   return (
-    <section className={classes.root} aria-label={`Inspirations for ${item.label}`}>
+    <section
+      className={classes.root}
+      style={showMaps ? { height: 156 } : undefined}
+      aria-label={`Inspirations for ${item.label}`}
+    >
       <Typography component="h3" sx={{ fontSize: 12, fontWeight: 'bold' }}>
         Inspirations ({members.length})
       </Typography>
       <div
         ref={viewportRef}
         className={classes.viewport}
+        style={showMaps ? { height: 136 } : undefined}
         role="region"
         aria-label={`Scroll inspirations for ${item.label}`}
         tabIndex={members.length ? 0 : -1}
@@ -72,7 +80,7 @@ export const ReviewInspirations = ({ item }) => {
             No inspirations available.
           </Typography>
         ) : (
-          <div className={classes.track} style={{ width: totalWidth }}>
+          <div className={classes.track} style={{ width: totalWidth, height: showMaps ? 120 : undefined }}>
             {members.slice(start, end).map((member, offset) => (
               <div key={member.id} className={classes.item} style={{ left: (start + offset) * STRIDE }}>
                 {member.unavailable ? (
@@ -90,6 +98,7 @@ export const ReviewInspirations = ({ item }) => {
                     </div>
                   </>
                 )}
+                {showMaps && <EventMapControl member={member} />}
               </div>
             ))}
           </div>

@@ -41,6 +41,7 @@ import {
 import { reloadNglViewFromSnapshot } from '../../../reducers/ngl/dispatchActions';
 import { base_url, URLS } from '../../routes/constants';
 import { resetCurrentSnapshot, setCurrentSnapshot } from '../../projects/redux/actions';
+import { flushCardCameras } from '../../preview/review/reviewCardCameras';
 import { selectFirstMolGroup } from '../../preview/moleculeGroups/redux/dispatchActions';
 import {
   reloadDatasetsReducer,
@@ -537,9 +538,8 @@ export const saveAndShareSnapshot = (
 };
 
 export const getCleanStateForSnapshot = () => (dispatch, getState) => {
-  const state = getState();
-
-  return createSnapshotStateForSaving(state);
+  flushCardCameras(getState);
+  return createSnapshotStateForSaving(getState());
 };
 
 const applySnapshotStateWithoutFullRefresh = (dispatch, newState) => {

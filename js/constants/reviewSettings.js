@@ -6,6 +6,7 @@ export const MAX_REVIEW_CARD_PERCENT = 100;
 export const REVIEW_CARD_PERCENT_STEP = 5;
 export const SET_REVIEW_SETTINGS = 'SET_REVIEW_SETTINGS';
 export const SET_REVIEW_OWNERSHIP = 'SET_REVIEW_OWNERSHIP';
+export const UPDATE_REVIEW_CARD = 'UPDATE_REVIEW_CARD';
 
 const sides = ['lhs', 'rhs'];
 const sorts = ['POSE_NAME', 'COMPOUND_CODE', 'OBSERVATION_COUNT', 'CANONSITE_NUMBER', 'CONFORMERSITE_NUMBER'];
@@ -46,6 +47,36 @@ const normalizeSort = (value, side) => {
 const id = value =>
   (typeof value === 'string' && value.length) || (typeof value === 'number' && Number.isFinite(value));
 const ids = values => [...new Set((Array.isArray(values) ? values : []).filter(id).map(String))];
+
+export function normalizeCardCamera(camera) {
+  const vector = (v, n) => Array.isArray(v) && v.length === n && Array.from(v).every(Number.isFinite);
+  if (!vector(camera?.origin, 3) || !vector(camera.quat4, 4) || !Number.isFinite(camera.zoom) || camera.zoom <= 0)
+    return null;
+  const magnitude = Math.hypot(...camera.quat4);
+  if (!Number.isFinite(magnitude) || magnitude < 1e-8) return null;
+  // Keep the native float32 rotation exactly for a round trip.
+  const quat4 = Math.abs(magnitude - 1) < 1e-4 ? [...camera.quat4] : camera.quat4.map(v => v / magnitude);
+  return { origin: [...camera.origin], quat4, zoom: camera.zoom };
+}
+
+export function normalizeCardView(value) {
+  const view = {};
+  if (['2D', 'Interactions', '3D'].includes(value?.mode)) view.mode = value.mode;
+  const enabledMapIds = ids(value?.enabledMapIds);
+  if (enabledMapIds.length) view.enabledMapIds = enabledMapIds;
+  const camera = normalizeCardCamera(value?.camera);
+  if (camera) view.camera = camera;
+  return view;
+}
+
+function normalizeCardViews(views) {
+  if (!views || typeof views !== 'object' || Array.isArray(views)) return {};
+  return Object.fromEntries(
+    Object.entries(views)
+      .map(([key, value]) => [key, normalizeCardView(value)])
+      .filter(([key, view]) => key && !Object.hasOwn(Object.prototype, key) && Object.keys(view).length)
+  );
+}
 
 // Whitelist only serializable ownership intent. Renderer handles and pending work never enter this record.
 export const normalizeReviewOwnership = value => {
@@ -103,6 +134,7 @@ export const normalizeReviewSettings = value => ({
         }
       ])
   ),
+  cardViews: normalizeCardViews(value?.cardViews),
   diagramMembers: Object.fromEntries(
     Object.entries(
       value?.diagramMembers && typeof value.diagramMembers === 'object' && !Array.isArray(value.diagramMembers)

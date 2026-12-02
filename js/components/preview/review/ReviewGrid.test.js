@@ -136,4 +136,25 @@ describe('responsive virtual review grid', () => {
       act(() => observers.forEach(observer => observer.notify()));
     });
   });
+
+  it('restarts only scenes whose card DOM nodes move, including a reversed list’s middle card', () => {
+    expect.hasAssertions();
+    withViewport(({ resize }) => {
+      resize(1400, 700);
+      const data = items.slice(0, 3);
+      const image = (item, sceneKey) => <iframe key={sceneKey} title={item.label} />;
+      const frames = () => Object.fromEntries([...document.querySelectorAll('iframe')].map(f => [f.title, f]));
+      const view = render(themedGrid(data, image));
+      const before = frames();
+      view.rerender(themedGrid([...data].reverse(), image));
+      const reversed = frames();
+      expect(reversed.v2).toBe(before.v2);
+      expect(reversed.v1).not.toBe(before.v1);
+      expect(reversed.v0).not.toBe(before.v0);
+      view.rerender(themedGrid([data[1], data[0]], image));
+      view.rerender(themedGrid([data[2], data[1], data[0]], image));
+      expect(frames().v1).toBe(reversed.v1);
+      expect(frames().v0).toBe(reversed.v0);
+    });
+  });
 });

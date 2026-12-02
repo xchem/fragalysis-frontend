@@ -10,12 +10,15 @@ module.exports = {
   mode: 'development',
   context: __dirname,
 
-  entry: [
-    'babel-polyfill',
-    `webpack-hot-middleware/client?reload=true&path=${DEV_SERVER_ORIGIN}/__webpack_hmr`,
-    './js/publicPath',
-    './js/index'
-  ],
+  entry: {
+    main: [
+      'babel-polyfill',
+      `webpack-hot-middleware/client?reload=true&path=${DEV_SERVER_ORIGIN}/__webpack_hmr`,
+      './js/publicPath',
+      './js/index'
+    ],
+    'review-card': require('./webpack/reviewCardEntry')
+  },
 
   output: {
     crossOriginLoading: 'anonymous',

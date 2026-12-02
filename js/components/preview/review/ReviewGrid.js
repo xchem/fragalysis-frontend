@@ -22,7 +22,15 @@ const useStyles = makeStyles({
   }
 });
 
-export const ReviewGrid = ({ items, renderHeading, renderImage, renderActions, renderDetails, scale = 1 }) => {
+export const ReviewGrid = ({
+  items,
+  renderHeading,
+  renderImage,
+  renderActions,
+  renderDetails,
+  scale = 1,
+  Card = ReviewCard
+}) => {
   const classes = useStyles();
   const theme = useTheme();
   const reportViewport = useReview()?.reportViewport;
@@ -43,6 +51,24 @@ export const ReviewGrid = ({ items, renderHeading, renderImage, renderActions, r
   const start = firstRow * columns;
   const end = viewport.width && viewport.height ? endRow * columns : 0;
   const orderKey = useMemo(() => JSON.stringify(items.map(item => item.id)), [items]);
+  const mountedItems = useMemo(() => items.slice(start, end), [items, start, end]);
+  const committedPlacements = useRef(new Map());
+  const placements = useMemo(() => {
+    // A keyed child behind a retained sibling is moved in the DOM by React.
+    // Disconnect its iframe before that move can silently reset the document.
+    const next = new Map();
+    let lastRetainedIndex = -1;
+    mountedItems.forEach(({ id }, index) => {
+      const previous = committedPlacements.current.get(id);
+      const moved = previous && previous.index < lastRetainedIndex;
+      if (previous && !moved) lastRetainedIndex = previous.index;
+      next.set(id, { index, sceneKey: (previous?.sceneKey || 0) + (moved ? 1 : 0) });
+    });
+    return next;
+  }, [mountedItems]);
+  useLayoutEffect(() => {
+    committedPlacements.current = placements;
+  }, [placements]);
 
   const measure = useCallback(() => {
     const node = viewportRef.current;
@@ -107,12 +133,13 @@ export const ReviewGrid = ({ items, renderHeading, renderImage, renderActions, r
             gap
           }}
         >
-          {items.slice(start, end).map((item, index) => (
-            <ReviewCard
+          {mountedItems.map((item, index) => (
+            <Card
               key={item.id}
+              id={item.id}
               label={item.label}
               heading={renderHeading?.(item)}
-              image={renderImage(item)}
+              image={renderImage(item, placements.get(item.id).sceneKey)}
               actions={renderActions?.(item)}
               details={renderDetails?.(item)}
               position={start + index + 1}

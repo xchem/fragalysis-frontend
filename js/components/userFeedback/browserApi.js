@@ -1,5 +1,6 @@
 import { setImageSource, setIsOpenForm } from './redux/actions';
 import domtoimage from 'dom-to-image-more';
+import { captureCardFrames } from '../preview/review/reviewCardCameras';
 /* Getting image from screen capture or  */
 
 // https://stackoverflow.com/questions/9847580/how-to-detect-safari-chrome-ie-firefox-and-opera-browser
@@ -82,13 +83,20 @@ export const captureScreen = () => async dispatch => {
   dispatch(setIsOpenForm(true));
 };
 
-const captureSnapshotNode = (node, width, height, viewerAdapter) => {
+const captureSnapshotNode = (node, width, height, viewerAdapter, cardFrames) => {
   const renderer = viewerAdapter?.getRendererElement();
   const capture = image =>
     domtoimage.toPng(node, {
       width,
       height,
+      filter: original => !(original.tagName === 'IFRAME' && cardFrames?.has(original.parentNode)),
       adjustClonedNode: (original, clone, afterChildren) => {
+        if (afterChildren && cardFrames?.has(original)) {
+          const img = document.createElement('img');
+          img.src = cardFrames.get(original);
+          img.style.cssText = 'display:block;width:100%;height:100%';
+          clone.appendChild(img);
+        }
         // dom-to-image converts canvases to images. Substitute the frozen frame
         // only in its clone, retaining labels/overlays and the live viewer DOM.
         if (image && original === renderer && !afterChildren) {
@@ -119,12 +127,12 @@ export const captureScreenOfSnapshotNglScreen = viewerAdapter => async dispatch 
   return captureSnapshotNode(node, node.scrollWidth, node.scrollHeight, viewerAdapter);
 };
 
-export const captureScreenOfSnapshotFullScreen = viewerAdapter => async dispatch => {
+export const captureScreenOfSnapshotFullScreen = viewerAdapter => async (dispatch, getState) => {
   const node = document.documentElement; // whole page, not just body
   const width = Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth || 0);
   const height = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0);
 
-  return captureSnapshotNode(node, width, height, viewerAdapter);
+  return captureSnapshotNode(node, width, height, viewerAdapter, await captureCardFrames(getState));
 };
 
 export const rescaleImage = async (imageDataUrl, width, height) => {

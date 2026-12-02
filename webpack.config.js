@@ -25,7 +25,10 @@ module.exports = {
 
   context: __dirname,
 
-  entry: ['babel-polyfill', './js/publicPath', './js/index'],
+  entry: {
+    main: ['babel-polyfill', './js/publicPath', './js/index'],
+    'review-card': require('./webpack/reviewCardEntry')
+  },
 
   output: {
     path: path.resolve(__dirname, 'bundles'),

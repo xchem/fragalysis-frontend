@@ -2,6 +2,8 @@
 
 The [Moorhen 1.2 beta implementation record](moorhen-1.2-beta-review.md) supersedes the viewer selection and RHS card detector described here. The original implementation history follows.
 
+The [3D card plan](design-review-3d-card-plan.md) extends this work with simultaneous view-only Moorhen cards, inspiration event maps and per-card snapshot cameras.
+
 Date: 2026-11-25
 
 Stages 1–4 were implemented on 2026-11-25. Stages 1–2 and 4 include local Chrome checks and stage 3 includes local

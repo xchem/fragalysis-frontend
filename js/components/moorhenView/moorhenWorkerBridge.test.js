@@ -30,6 +30,19 @@ const createBrowser = ({ pageUrl = 'http://127.0.0.1:8080/viewer/react/preview/'
 };
 
 describe('Moorhen worker bridge', () => {
+  it('uses the inherited origin of a card frame with a same-origin asset deployment', async () => {
+    expect.hasAssertions();
+    const browser = createBrowser({ pageUrl: 'about:blank' });
+    browser.globalObject.origin = 'http://localhost:8080';
+    const fetchImpl = jest.fn();
+    const cleanup = await installMoorhenWorkerBridge({
+      assetUrl: 'http://localhost:8080/static/bundles/moorhen', globalObject: browser.globalObject, fetchImpl
+    });
+    expect(browser.globalObject.Worker).toBe(browser.NativeWorker);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    cleanup();
+  });
+
   it('does nothing when the worker is already same-origin', async () => {
     const browser = createBrowser({ pageUrl: 'http://localhost:3030/viewer/react/moorhen-proof/' });
     const fetchImpl = jest.fn();

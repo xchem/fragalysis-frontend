@@ -7,6 +7,8 @@ import { getTheme } from '../../../theme';
 import { ToastContext } from '../../toast';
 import { ReviewInspirations } from './ReviewInspirations';
 import { ReviewObservationLink } from './ReviewObservationLink';
+import { ReviewCardViewProvider } from './ReviewCardView';
+import { selectionReducers } from '../../../reducers/selection/selectionReducers';
 
 jest.mock('./MoleculeReviewImage', () => ({
   MoleculeReviewImage: ({ label }) => <img alt={`Molecule ${label}`} />
@@ -50,17 +52,20 @@ const withViewport = async check => {
     global.ResizeObserver = previous;
   }
 };
-const view = children => {
+const view = (children, review = {}) => {
   const initial = {
     apiReducers: {
       target_on: 1,
       target_on_name: 'Target',
       target_on_aliases: ['compound_code', 'vendor', 'compound_code']
     },
-    selectionReducers: { observationsDialogSide: 'lhs', isObservationDialogOpen: true, toBeDisplayedList: [] },
+    selectionReducers: { review, observationsDialogSide: 'lhs', isObservationDialogOpen: true, toBeDisplayedList: [] },
     nglReducers: { objectsInView: {} }
   };
-  const store = legacy_createStore((state = initial) => state);
+  const store = legacy_createStore((state = initial, action) => {
+    const selection = selectionReducers(state.selectionReducers, action);
+    return selection === state.selectionReducers ? state : { ...state, selectionReducers: selection };
+  });
   return {
     store,
     ...render(
@@ -74,6 +79,35 @@ const view = children => {
 };
 
 describe('review inspiration strip and linked identifiers', () => {
+  it('retains a checked map across horizontal virtualization and labels missing map files', async () => {
+    expect.hasAssertions();
+    await withViewport(async ({ resize }) => {
+      const item = { id: '1', label: 'v1', inspirations: Array.from({ length: 10 }, (_, i) => inspiration(i + 10)) };
+      item.inspirations[0].observation.event_file = '/hit.ccp4';
+      const result = view(
+        <ReviewCardViewProvider id={item.id}>
+          <ReviewInspirations item={item} />
+        </ReviewCardViewProvider>,
+        { cardViews: { [item.id]: { mode: '3D' } } }
+      );
+      resize(144);
+      const initialState = result.store.getState();
+      const strip = screen.getByRole('region', { name: 'Scroll inspirations for v1' });
+      const checkbox = () => screen.queryByRole('checkbox', { name: 'Event map for x10' });
+      expect(screen.getByRole('checkbox', { name: 'Event map for x11' })).toBeDisabled();
+      fireEvent.click(checkbox());
+      fireEvent.scroll(strip, { target: { scrollLeft: 1200 } });
+      expect(checkbox()).not.toBeInTheDocument();
+      fireEvent.scroll(strip, { target: { scrollLeft: 0 } });
+      expect(checkbox()).toBeChecked();
+      expect(result.store.getState().selectionReducers.review.cardViews[item.id].enabledMapIds).toStrictEqual(['10']);
+      expect(result.store.getState().nglReducers).toBe(initialState.nglReducers);
+      expect(result.store.getState().selectionReducers.toBeDisplayedList).toBe(
+        initialState.selectionReducers.toBeDisplayedList
+      );
+    });
+  });
+
   it('bounds mounted molecule work, reaches the last inspiration and remeasures without losing unchanged scroll', async () => {
     expect.hasAssertions();
     await withViewport(async ({ resize, observers }) => {

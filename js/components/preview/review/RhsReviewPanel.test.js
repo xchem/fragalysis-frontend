@@ -83,6 +83,9 @@ describe('rhs review observation cards', () => {
         'v2a'
       ]);
       expect(screen.getByText('Molecule image unavailable')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: '2D', pressed: true })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: '3D', pressed: false })).toHaveLength(2);
+      expect(screen.queryByTitle(/^3D ligands for /)).not.toBeInTheDocument();
       const beforeClick = viewStore.getState();
       fireEvent.click(screen.getByRole('img', { name: 'Molecule v1a' }));
       expect(viewStore.getState()).toBe(beforeClick);

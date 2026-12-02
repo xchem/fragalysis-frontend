@@ -37,12 +37,11 @@ export const ReviewWorkspace = ({ panels, children }) => {
   const rootRef = useRef(null);
   const panelRef = useRef(null);
   const dispatch = useDispatch();
-  const review = useSelector(state => state.selectionReducers.review);
   const revision = useSelector(state => state.selectionReducers.reviewRevision || 0);
   const snapshotId = useSelector(state => state.projectReducers?.currentSnapshot?.id);
-  const activeSide = review?.open ? review.owner : null;
-  const orderingBySide = review?.orderingBySide || EMPTY_ORDERING;
-  const requestedHeight = review?.height || DEFAULT_REVIEW_HEIGHT;
+  const activeSide = useSelector(({ selectionReducers: { review } }) => (review?.open ? review.owner : null));
+  const orderingBySide = useSelector(state => state.selectionReducers.review?.orderingBySide || EMPTY_ORDERING);
+  const requestedHeight = useSelector(state => state.selectionReducers.review?.height || DEFAULT_REVIEW_HEIGHT);
   const sizing = useRef(null);
   // Only a fresh default view auto-fits. Manual sizes and restored snapshot sizes stay authoritative.
   if (

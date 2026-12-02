@@ -41,7 +41,7 @@ export const prepareMoorhenRuntimeScript = async ({
 
   const pageUrl = new URLConstructor(windowObject.location.href);
   const scriptUrl = new URLConstructor(src, pageUrl);
-  if (scriptUrl.origin === pageUrl.origin) {
+  if (scriptUrl.origin === (windowObject.origin || pageUrl.origin)) {
     return { src: scriptUrl.href, cleanup: () => {} };
   }
 

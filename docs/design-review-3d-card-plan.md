@@ -1,0 +1,253 @@
+# Design Review 3D cards
+
+Stages 1–5 were implemented and browser-verified on 2026-12-01. User acceptance is pending. This extends the [Design Review client plan](design-review-client-revision-implementation-plan.md) and the [Moorhen 1.2 beta integration](moorhen-1.2-beta-review.md).
+
+## Requirements and confirmed decisions
+
+- Each RHS design card offers 2D, Interactions and 3D in the same image area. In 3D it contains a live, view-only Moorhen canvas. The user can rotate, pan and zoom with the native controls hidden.
+- Several visible cards can stay live and independently interactive alongside the main Preview. Opening a second card must keep the first one usable.
+- Show the design ligand and its unique inspiration ligands in their supplied coordinates. Each inspiration with an event map can display its map independently inside that card. Several maps can be visible together.
+- Save each card’s mode, enabled inspiration maps, rotation, pan and zoom in the snapshot. A valid saved camera takes precedence. With no saved camera, fit the ligands about their combined physical center of mass.
+
+## Proposed defaults
+
+- New cards open in 2D with all event maps off. Put the three-way mode selector in the image area and an accessible **Event map** checkbox beside each inspiration in 3D mode. Give a missing map an unavailable state and a failed map an individual retry. Keep map toggles outside the canvas and distinct from the existing thumbnail and center actions that operate on the main Preview.
+- Keep a card’s camera and map choices when it scrolls out of view, changes mode, or the panel closes. Resume that view on return. A map toggle, redraw, card resize or late load must preserve a camera the user has positioned.
+- Use the existing design and hit ligand representations and the observation event-density defaults. Identify any missing inspiration by name or ID, show the available ligands, and fit those that rendered. If the design coordinates fail, show a card-level error and retry so an inspiration alone cannot be mistaken for the design.
+
+## Dependencies and current code
+
+| Area | Evidence and consequence |
+| --- | --- |
+| Card identity and visibility | [RHS panel](../js/components/preview/review/RhsReviewPanel.js), [data model](../js/components/preview/review/reviewDataModel.js) and [grid](../js/components/preview/review/ReviewGrid.js). The model already deduplicates members and retains unresolved IDs. The grid mounts an extra row on either side. Use the design observation ID as the card key and the actual image viewport to decide which native hosts to start. |
+| Host isolation | The [main host](../js/components/moorhenView/MoorhenView.js) registers itself with Preview and publishes picks and orientation there. The [adapter](../js/viewer/MoorhenViewerAdapter.js) listens to document events. In the installed Moorhen 1.2.0-beta.0 source map, `MoorhenWebMG` subscribes to document-wide zoom and right-click events, and `MainContainer` mounts menu components even when passing through `viewOnly`. The [development worker bridge](../js/components/moorhenView/moorhenWorkerBridge.js) also wraps the window’s Worker constructor for cross-origin assets. Independent stores alone leave all three concerns open. |
+| Ligands and density | [Review geometry](../js/viewer/reviewLigandGeometry.js) and the adapter’s `centerReviewLigands` already fit the displayed molecules using atom masses, display transforms and canvas aspect. The [observation loader](../js/components/preview/tags/redux/dispatchActions.js) exposes `event_file` as `proteinData.event_info`. The adapter’s DENSITY event branch loads this as a standalone map with `isDifference: false`. Its separate EVENTMAP branch also constructs a protein and contacts. Use the observation density path for cards. |
+| Snapshots | [Card image modes](../js/components/preview/review/ReviewInteractionImage.js) currently use `review.diagramMembers[cardId]` for Interactions. [Review settings](../js/constants/reviewSettings.js), [snapshot shapes](../js/components/snapshot/redux/utilitySnapshotShapes.js) and [snapshot actions](../js/components/snapshot/redux/dispatchActions.js) already normalize Review settings and distinguish initial hydration from in-place switching. Both Save and Share collect clean state before upload. |
+
+## Stages
+
+### 1. Prove simultaneous live Moorhen views
+
+**Deliverable.** On the Django-backed Preview, mount two card-sized, view-only hosts beside the existing main canvas. Each owns a Moorhen instance, adapter, native store, command centre and renderer. Scope input, shortcuts, resize and cleanup to the owning host. The cards use the pinned assets and remain outside the main-view registry, display queues and picking handlers.
+
+**Dependency and decision.** Test an isolated same-origin frame per card, with Moorhen initialized inside the frame’s own window and document. This is a proposed way to contain the beta’s global listeners and worker bridge. Prove that the deployed bundle and development asset origin both work under the existing headers. Confirm that toolbar, context menu and editing shortcuts stay inaccessible while drag, pan and wheel work. Measure startup and disposal before choosing the final host. If isolation or resource use prevents simultaneous live cards, record the reproduction and revisit the host design before enabling the mode.
+
+**Automated checks.** Exercise delayed initialization, overlapping mounts, out-of-order unmounts and repeated cleanup. Extend host, worker-bridge and adapter/boundary tests where affected. Track workers, pending native operations, maps, molecules, WebGL contexts and buffers through disposal.
+
+**Manual checks.** Load different structures into both cards. Drag, wheel and right-click each card with the other and Preview visible. Verify only the intended camera moves. Close the first card while the second loads, then rotate Preview and reopen the first card.
+
+#### Stage 1 implementation and verification, 2026-12-01
+
+**Implementation.** Selected one same-origin iframe per live card. A separate, build-matched Webpack entry runs Moorhen in the frame's document. Each frame owns its store, command centre, WebGL renderer, adapter, in-memory preferences and backup storage. The existing worker and Gemmi bridges recognize the inherited origin of a blank frame. The parent registers only the main viewer with Fragalysis. The frame suppresses editing shortcuts, file drops and context menus while leaving native camera input available. [Frame lifecycle](../js/components/moorhenView/card/createReviewCardFrame.js) · [Native host](../js/components/moorhenView/card/mountCardViewer.js)
+
+**Historical proof entry.** Stage 1 used **Open 3D proof** and **Close 3D proof** at the bottom right of the card. Production proof sessions required the existing Moorhen proof setting and `?review3dProof=1`. Stage 2 replaced those buttons with the permanent three-mode selector on the normal target page. [Card integration](../js/components/preview/review/ReviewInteractionImage.js)
+
+**Browser PASS.** Tested Edge 158.0.4370.45 with software WebGL2 on the local Django target A71EV2A / lb18145-1. Preview displayed the target and initial hit structures, and the 342 × 180 cards displayed v1a and v2a (observations 926 and 927). Used actual browser left-drag, middle-drag and wheel input and read the native renderer quaternion, origin and zoom before and after each gesture. Both frames reported cross-origin isolation.
+
+| Surface receiving input | Development assets on a separate origin | Production bundle and assets under Django `/static/bundles/` | Largest change in any other view's camera component |
+| --- | --- | --- | --- |
+| v1a | Rotate, pan, zoom PASS | Rotate, pan, zoom PASS | 0 |
+| v2a | Rotate, pan, zoom PASS | Rotate, pan, zoom PASS | 0 |
+| Main Preview | Rotate, pan, zoom PASS | Rotate, pan, zoom PASS | 0 |
+
+All **18 of 18** targeted gestures changed the intended camera component. The cards each had a native ligand representation and buffer. On the development run, central screenshot crops contained 1,052 and 902 foreground pixels respectively. Both cards reported native view-only mode and zero visible buttons inside the frame. Right-click and Delete preserved the ligands and exposed no controls. Resizing a card slot to 235 px resized its native canvas to 235 px.
+
+**Lifecycle PASS.** In one simultaneous opening the two ligands were ready after 4.32 and 4.35 seconds in development, and after 5.42 and 5.44 seconds in the production check. Browser worker target counts settled at 21 with Preview alone, 42 with one card and 63 with two. Closing the first populated card while the second was starting took about 121 ms. The second completed, Preview remained interactive and the first card reopened. Closing the whole panel drained both cards in about 577 ms. Each released its ligand and representation buffer, its WebGL context reported lost, and the worker count returned to 21. Map counts were zero throughout this ligand-only proof. These are measurements from one machine. The cost of the additional workers makes dense-grid testing in stage 5 important.
+
+**Preview regressions checked in the production build.** The existing 2D group action took Preview from three molecules to five and back to three while the other card kept its camera and ligand. Existing project 1 snapshots 1 → 2 → 1 settled at eight, six and eight main molecules. The main canvas kept its identity, the restored quaternion, origin and zoom matched snapshot 1, and a DOM observer saw no blocking dialog on either switch.
+
+**Automated verification.** The focused host, bridge, Gemmi, RHS panel, native adapter, map and boundary run passed 8 suites / 94 tests. The frame regression cases cover delayed bundle loading, stale callbacks, out-of-order closure while a sibling stays live, and repeated disposal during pending deletion. `yarn build` passed the Django stats validator with the two bundle-size warnings. `yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). Targeted ESLint found six errors and one warning in the existing worker-bridge test. A check against its HEAD version reproduced the same seven findings.
+
+| Jest check | Result |
+| --- | --- |
+| `yarn test:ci` with the repository's default timeout | **FAIL.** 133 of 136 suites and 973 of 979 tests passed in 852 s. Five tests exceeded 5 s. A sixth could not find the Edit button in the target blog settings suite. The first part of this run overlapped the production build and browser checks. |
+| `yarn test:ci --runTestsByPath js/components/preview/review/RhsSharedFilters.test.js js/components/target/targetList.test.js js/components/target/TargetBlogSettings.test.js --testTimeout=30000` | **PASS.** All 56 tests in the three affected suites passed in 241 s, including the Edit-button assertion. The timeout override applied only to this rerun. |
+
+**NOT RUN.** Hardware GPU and other-browser acceptance, large grids, live card map disposal, and writing a new snapshot. Edge supports the state-preserving DOM move used to keep the frame's worker alive while a card unmounts and native deletion finishes. Browsers without that API still need a forced-unmount check. The browser used anonymous local access. Event-map controls and card snapshot persistence have their own implementation stages.
+
+**Recommended manual checks.** Start or restart `yarn start` to load the new Webpack entry. Open two proof cards on the same target, rotate the first, pan the second, then zoom Preview. Close one while the other is loading and reopen it. User acceptance is pending.
+
+#### Stage 1 follow-up — missing proof button on the normal target page, 2026-12-01
+
+The original stage 1 entry required `?review3dProof=1` even during local development. On the user's ordinary A71EV2A target URL, Chrome showed **Interactions** on all five cards and no **Open 3D proof** button. Restarting the stack still evaluated the same URL condition. The RHS panel now offers the control on development target pages by default. Opening a card still starts its native viewer on demand. [RHS panel](../js/components/preview/review/RhsReviewPanel.js) · [Regression test](../js/components/preview/review/RhsReviewPanel.test.js)
+
+| Follow-up check | Result |
+| --- | --- |
+| Chrome on the original Django target URL | **PASS.** All five cards gained the button. Opened v1a and v2a from that page. Both finished loading, and a screenshot confirmed two distinct ligands visible together in the card canvases. Preview reported ready. |
+| Default card entry and lazy initialization | **PASS.** The new RHS panel assertion failed before the fix. After the fix, the two fixture cards each offered the button with both frames still unmounted. `yarn test:ci --runTestsByPath js/components/preview/review/RhsReviewPanel.test.js js/components/moorhenView/card/createReviewCardFrame.test.js js/components/preview/review/ReviewInteractionImage.test.js` passed 3 suites and 5 tests. |
+| Build and static payload | **PASS.** `yarn build` validated the Django stats contract with the existing two bundle-size warnings. `yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). Targeted ESLint passed for the RHS panel and its test. |
+| Follow-up coverage | **NOT RUN.** The full Jest suite and the independent camera gesture matrix were not repeated for this button-visibility change. Their stage 1 results are recorded above. User acceptance is pending. |
+
+**Recommended manual check.** Use **Open 3D proof** on another card in the normal development target page, rotate its ligand, then choose **Close 3D proof** to return to its image.
+
+### 2. Add the mode selector, ligand scene and initial camera
+
+**Deliverable.** Connect the proven host to the RHS card image slot. Use the card model’s design and inspirations, their original MOL/SDF or legacy inline coordinates, and card-owned adapter object names. Load ligands with individual auto-centering disabled. Once the requested ligands settle and the canvas has dimensions, apply a valid card camera or call `centerReviewLigands` once. Each unique ligand contributes its supplied atoms, including explicit hydrogens and isotope masses. Density contributes no mass.
+
+**Depends on** stage 1. Start work only for visible 3D cards. Bound concurrent startups and downloads while allowing every visible 3D card to become live. On scroll, mode change or target change, cancel waiting work, ignore stale completions and drain native work before releasing the host. Retain the card’s plain settings across virtualization, keyed by observation rather than grid position.
+
+**Automated checks.** Cover three-way switching, legacy Interactions member navigation, the existing 2D group action, duplicate and missing inspirations, partial failure, render readiness and single camera application. Extend Review grid, image, geometry and adapter tests, including differently sized ligands, an isotope and delayed work after unmount.
+
+**Manual checks.** Compare two cards that share an inspiration. Open a design with no inspirations and another with unequal-sized ligands. Check the initial fit, switch modes, scroll away and back, and resize the grid. Check the main scene and existing thumbnail actions throughout.
+
+#### Stage 2 implementation and verification, 2026-12-01
+
+The card image now has a **2D / Interactions / 3D** selector in development and production. Fresh cards open in 2D. An existing snapshot's diagram member still opens Interactions, and switching directly from 3D back to Interactions resumes that member. The 2D image and inspiration thumbnails retain their main-Preview actions. [Selector](../js/components/preview/review/ReviewInteractionImage.js)
+
+The 3D view loads the design and the card model's unique inspirations from their original MOL/SDF coordinates. The adapter uses the existing thin design bonds, hit ligand representation and observation colours. The card waits for the representations and a sized canvas, fits once about the combined physical center of mass, and waits for the rendered camera to settle before enabling input. A missing inspiration is named in the card. A failed design shows an error with Retry. [Card scene](../js/components/preview/review/Review3DImage.js) · [Ligand loading](../js/components/preview/review/reviewCardScene.js) · [Mass calculation](../js/viewer/reviewLigandGeometry.js)
+
+Only visible 3D images start native hosts. Up to two cards initialize at a time, loading one ligand at a time per card. Ready cards stay live while the next cards start. Leaving 3D, scrolling out of view, or closing the panel aborts pending work and disposes that frame. The workspace keeps the card's 3D selection and last rendered camera by observation ID during the current target/snapshot session. Durable snapshot settings belong to stage 4. [Workspace](../js/components/preview/review/ReviewWorkspace.js)
+
+**Chrome — combined center of mass PASS.** Opened the normal Django target A71EV2A / lb18145-1. All five cards offered all three modes. Inspected the two live native molecule lists, then independently read the original MOL atom coordinates, multiplied by element mass, and compared the resulting centers with the negative rendered camera origins. Inspiration 10 appeared once in each card. Main Preview retained its three original molecules.
+
+| Card | Native design and inspiration IDs | Supplied atoms per ligand | Combined center (Å), rounded | Largest coordinate error (Å) |
+| --- | --- | --- | --- | --- |
+| v1a | 926 and 3, 10 | 23, 14, 13 | (7.684508, 13.491534, 12.334502) | 1.8 × 10⁻¹⁵ |
+| v2a | 927 and 14, 16, 10 | 14, 15, 13, 13 | (7.773280, 13.389504, 8.269481) | 0 at measured precision |
+
+**Chrome — modes and camera PASS.** Rotated, panned and zoomed v1a. Its quaternion, origin and zoom changed, while all three camera values on v2a and main Preview stayed identical. Switched v1a through Interactions, advanced from design P810 to inspiration A71EV2A-x0188a, returned to 2D, and reopened 3D. The positioned camera returned within 6 × 10⁻⁸ per component. Changing card size from 100% to 50% and back resized the live slots. At a 1024 × 900 viewport, scrolling to the last row released both first-row viewers. Returning to the first row and closing/reopening the panel restored both molecule groups and their cameras. A transient native camera animation observed on remount prompted the readiness check above.
+
+**Chrome — final readiness and Preview regressions PASS.** Reloaded the final development bundle in Chrome. Both fresh card origins matched the independently calculated centers at measured precision when loading finished. Positioned v1a, scrolled the first row out and back, and sampled immediately after loading. Both cards recovered the same rotation, pan and zoom with zero measured difference. The existing v3a 2D group action took Preview from three molecules to six and back. Toggling the x0278b inspiration thumbnail on v2a took Preview to four and back to three. Both card cameras and their molecule counts stayed unchanged during these actions.
+
+| Automated verification | Result |
+| --- | --- |
+| `yarn test:ci --runTestsByPath` for Review3DImage, ReviewInteractionImage, RhsReviewPanel, reviewDataModel, ReviewGrid, ReviewWorkspace, reviewLigandController, createReviewCardFrame, reviewLigandGeometry, MoorhenViewerAdapter, viewerBoundary, poseTransfer, snapshot dispatchActions and utilitySnapshotShapes, useDisplayLigandLHS.pool and useStructureOperationQueue | **PASS.** 16 suites, 200 tests. Includes design-only retry, a delayed coordinate request abandoned on mode change, deferred camera readiness, camera restoration, bounded startup and cancellation, and existing snapshot/Preview regressions. |
+| `yarn build` and `yarn verify:moorhen-assets` | **PASS.** Django Webpack stats validated. Two existing bundle-size warnings. Verified 262 files (76,158,196 bytes). |
+| `yarn exec eslint` on all eight stage 2 JavaScript source and test files | **PASS.** No findings. |
+| Full Jest suite and a production-browser run of the final selector | **NOT RUN.** Stage 2 used the focused suites and the Django-backed Chrome development session. Stage 1's separate production host check is recorded above. |
+
+**Fixtures and acceptance.** The five designs on this target each have inspirations. The design-only case, unresolved inspiration, failed design coordinate request, explicit isotope and delayed cancellation are covered by automated fixtures. Event maps, durable snapshot settings and dense-grid resource testing remain in stages 3–5. User acceptance is pending.
+
+**Recommended manual checks.** Open v1a and v2a in 3D together and rotate just one. Switch it to Interactions, browse its inspirations, then restore 3D. Close and reopen Design Review to compare the positioned cameras.
+
+### 3. Add independent inspiration event maps
+
+**Deliverable.** Bind each inspiration checkbox to that card’s set of enabled observation IDs. Resolve the matching event file and use the adapter’s event-only density loading, contour defaults and fractional-origin handling. Fetch on enable. Await native map readiness, order toggles per card and inspiration, and dispose the correct map after a rapid uncheck. Loading, unavailable and failure states belong to the individual inspiration.
+
+**Depends on** stage 2 and a mapped observation in the same coordinate frame as its ligand. Keep the map selection in card settings so horizontal scrolling in the inspiration strip and card virtualization preserve it.
+
+**Automated checks.** Extend inspiration controls and native map tests. Exercise two maps on one card, the same inspiration on two cards, a missing event file, a rejected download, off/on during a delayed contour and teardown during load. Assert correct alignment on the fractional-origin fixture, camera stability, native buffer removal and isolation from Preview’s selections.
+
+**Manual checks.** Overlay two real event maps, compare each with its inspiration using Preview as a reference, then remove just one. Toggle a shared inspiration’s map on the other card and verify the first card keeps its own selection and camera.
+
+#### Stage 3 implementation and verification, 2026-12-01
+
+Each inspiration thumbnail in 3D mode now has an **Event map** checkbox. All maps start off. A missing event file disables that checkbox. The card reports pending work and offers a local retry after a load or removal error. It remembers enabled observation IDs during the current target/snapshot session, including while thumbnails are scrolled away, the card is suspended, or the mode changes. New snapshots will gain durable map selections in stage 4. [Inspiration strip](../js/components/preview/review/ReviewInspirations.js) · [Card settings](../js/components/preview/review/ReviewCardView.js)
+
+The card requests only the selected observation's event file, after the ligand camera is ready. It uses the observation colour, the target's default rendering style and the existing event density defaults (1σ, full map). Its isolated adapter owns each map by inspiration ID, waits for the contour to finish, and orders same-name loads and removals. Each request can cancel its own download. Map changes leave the ligand scene mounted. [Map controls and rendering](../js/components/preview/review/ReviewEventMap.js) · [Moorhen density path](../js/viewer/MoorhenViewerAdapter.js)
+
+**Chrome — simultaneous maps and camera PASS.** On the Django-backed A71EV2A target, rotated, panned and zoomed v1a before checking its two event maps. Both had visible native contour buffers at the same time. Compared all four quaternion values, all three camera-origin coordinates and zoom before and after the toggles. The largest absolute change was **0** on v1a, the other four live cards, and main Preview.
+
+| Chrome check | Result |
+| --- | --- |
+| Compare v1a with main Preview | **PASS.** The x0188a and x0229b meshes contained 111,628 and 104,172 line indices, respectively. Their three-axis centers, minimum and maximum rendered coordinates, and index counts matched the same maps loaded through the hit navigator in Preview. Cleared both reference maps afterward. |
+| Shared inspiration on v1a and v2a | **PASS.** Enabled x0229b on v2a, then unchecked it on v1a. The remaining v1a x0188a buffer and v2a x0229b buffer retained their original IDs. Both card cameras stayed fixed. |
+| Leave and return to 3D | **PASS.** With both maps enabled, switched v1a to 2D and back. The two contours returned with the same index counts and the positioned camera. v2a kept its own map visible. |
+| Final production bundle in Chrome | **PASS.** A fresh Django tab loaded the production assets from `/static/bundles/`. v1a rendered the same two visible meshes. Unchecking x0188a preserved the x0229b buffer. Repeated on/off/on toggles ended with exactly one mesh per selected inspiration. Maximum camera change was 0 throughout. |
+
+| Automated verification | Result |
+| --- | --- |
+| `yarn test:ci --runTestsByPath` for Review3DImage, ReviewInspirations, ReviewInteractionImage, ReviewGrid, ReviewWorkspace, reviewDataModel, RhsReviewPanel, reviewLigandController, moorhenMapNative, moorhenMapUtils, MoorhenViewerAdapter, viewerBoundary, createReviewCardFrame, poseTransfer, snapshot dispatchActions and utilitySnapshotShapes, and useStructureOperationQueue | **PASS.** 17 suites, 199 tests. Coverage includes a missing file, failed load and removal retries, stale contour completion, abort and ordered cleanup, horizontal thumbnail virtualization, two viewers sharing a hit, and native Coot contours on a synthetic fractional-origin map. |
+| `yarn build` and `yarn verify:moorhen-assets` | **PASS.** Django Webpack stats validated with the two existing size warnings. Verified 262 files (76,158,196 bytes). |
+| Targeted ESLint | **PASS** for the changed card source and tests and the native adapter implementation. **FAIL** for the existing native adapter test file, with 68 errors and 2 warnings. Its HEAD version produced the same lint messages. |
+| Full Jest suite, durable map settings in new snapshots, dense-grid stress, and user acceptance | **NOT RUN.** The focused suites and both Chrome builds were exercised here. Snapshot round trips and stress verification belong to stages 4 and 5. |
+
+**Recommended manual check.** Choose **3D** on v1a, position the camera, then check **Event map** below x0188a and x0229b. Enable x0229b on v2a and uncheck it on v1a. Only the v1a copy should disappear. User acceptance is pending.
+
+### 4. Round-trip card settings through snapshots
+
+**Deliverable.** Extend `selectionReducers.review` with sparse per-card settings. Store an explicit mode, unique enabled inspiration IDs and an optional Moorhen camera consisting of `quat4`, `origin` and `zoom`. Validate finite camera components, usable quaternion and positive zoom. Keep `diagramMembers` for the chosen interaction member. With no explicit mode, a legacy member entry means Interactions and an absent entry means 2D. An invalid or absent camera takes the center-of-mass path. Preserve old snapshots in both storage locations.
+
+**Depends on** stages 2 and 3. Capture the owning renderer’s latest camera at gesture completion and before suspension, and sample or flush live cameras at the common clean-state boundary for Save and Share. Preserve the last recorded camera for unmounted cards. Guard writes by target and snapshot revision so the outgoing card’s cleanup or an older async load cannot overwrite the incoming view. Restore after canvas and ligand readiness. Map completion must not trigger another fit. Keep native objects, files, pixels and pending work outside serialized Review state.
+
+**Automated checks.** Exercise initial hydration, same-project A → B → legacy switching, immediate save after a wheel or drag, offscreen cards, repeated restore and stale teardown callbacks. Use distinct cameras and map selections for two cards. Verify old snapshots start clean, the main orientation and queues retain their existing semantics, and both existing snapshot images are uploaded with the state. Check full-page capture of visible card canvases and the existing main-view-only capture.
+
+**Manual checks.** Give two cards visibly different rotations, pans, zooms and maps. Move one offscreen, save, reload, and compare both cards. Switch in place to a snapshot with different choices and then an old Interactions snapshot. Check the main Preview camera, canvas, Share images and absence of a blocking render dialog during the switch.
+
+#### Stage 4 implementation and verification, 2026-12-01
+
+Save and Share now persist sparse `selectionReducers.review.cardViews` records keyed by design observation ID. Each changed card stores its explicit mode, selected event-map IDs and optional camera. Restore whitelists and copies the camera’s four quaternion components, three origin coordinates and positive zoom. With an absent or invalid camera, the card fits its ligand group at the combined center of mass. Older snapshots still resolve Interactions from `diagramMembers` and otherwise open in 2D. [Card settings](../js/constants/reviewSettings.js) · [Card mode and maps](../js/components/preview/review/ReviewCardView.js) · [Image selector](../js/components/preview/review/ReviewInteractionImage.js)
+
+Each ready card samples its own rendered camera after a gesture and immediately before suspension. Save and Share also sample every ready card synchronously before cleaning the Redux state. Offscreen and closed cards retain their last sample. Target, Review revision and viewer ownership guard against outgoing callbacks. A restored camera is applied after ligand loading and canvas sizing, before enabling maps. [Camera registration](../js/components/preview/review/reviewCardCameras.js) · [Card scene](../js/components/preview/review/Review3DImage.js) · [Snapshot save paths](../js/components/snapshot/redux/dispatchActions.js)
+
+Share captures a frozen image from each ready card and inserts it into the full-page DOM clone. The Preview thumbnail continues to capture the main viewer. The integration suite also exposed a duplicate React key shared by the grid and Export action that left stale cards after filtering. The grid now has its own key within each snapshot scope. [Screenshot capture](../js/components/userFeedback/browserApi.js) · [RHS panel](../js/components/preview/review/RhsReviewPanel.js)
+
+| Chrome check on the local Django stack | Result |
+| --- | --- |
+| Two live cards through Share and fresh snapshot load | **PASS.** Rotated, panned and zoomed v1a and v2a separately, enabled x0188a on v1a and x0229b on v2a, and selected the x0332a Interactions diagram on v3a. Share created [snapshot 13](http://127.0.0.1:8080/viewer/react/projects/9/13). Changed the modes and opened the saved URL. All 16 renderer camera values matched exactly, both native map buffers were visible on their original cards and the chosen Interactions member returned. Untouched cards opened in 2D. |
+| Normal Save with a suspended viewer | **PASS.** Switched v1a to 2D and changed v2a’s map to x0305a. Save created [child snapshot 14](http://127.0.0.1:8080/viewer/react/projects/9/14) with v1a’s previous camera and map as well as v2a’s current view. Returning v1a to 3D restored its exact camera and x0188a. |
+| Same-project switching | **PASS.** Selected snapshots 14 and 13 from the snapshot list. The main Preview retained its canvas identity. After switching back to 13, both cards had the original visible native maps and the maximum absolute camera difference was zero. |
+| Legacy snapshot | **PASS.** [Snapshot 6](http://127.0.0.1:8080/viewer/react/projects/4/6) had a stored diagram member and no card records. It reopened v1a in Interactions on x0188a and the four other cards in 2D. Choosing 3D started with both maps off and fitted the group to the exact same default origin as a fresh target. |
+| Share images | **PASS.** Inspected both 1280 × 720 uploads for snapshot 13. The full-page image visibly contained both card ligand/map scenes. The separate thumbnail showed the main Preview protein, ligand and viewer controls. |
+| Production build, offscreen suspension and main Preview | **PASS.** Loaded snapshot 13 through Django’s production assets. At 700 × 1000, scrolled the one-column grid until each card’s frame detached, then returned to both cards at the original window size. Each resumed its original map and all eight camera values. Added x0229b density in the main Preview and switched to snapshot 14. The extra native map was removed, and a DOM observer recorded zero blocking dialogs during the switch. |
+
+| Automated verification | Result |
+| --- | --- |
+| Focused Jest run | **PASS.** `yarn test:ci --runTestsByPath` passed 173 tests across 15 suites covering Review cards, settings, maps, workspace/grid, frame lifecycle, snapshot save/switch/merge, screenshot capture, the native adapter, viewer boundary, display queue and pose transfer. Cases include saving before a gesture callback, a suspended card, outgoing cleanup after hydration, A → B → inline legacy → A, malformed camera data and waiting for both Share images. |
+| Full Jest run | **FAIL on first run.** `yarn test:ci` passed 988 of 991 tests in 136 of 137 suites. All three failures were in `RhsSharedFilters.test.js`. They reproduced stale cards after filtering and led to the grid key fix. |
+| Filter regression rerun | **PASS.** `yarn test:ci --runTestsByPath js/components/preview/review/RhsSharedFilters.test.js` passed all 17 tests at the default timeout after the fix. The duplicate-key warning disappeared. The suite still reports GridLegacy deprecation and asynchronous React `act` warnings. The post-fix checks covered 190 tests across 16 suites; the entire suite was run once. |
+| Build and assets | **PASS.** `yarn build` validated the Django stats contract with the two existing bundle-size warnings. `yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). Restored the running development server’s bundle references after the production browser check. |
+| Targeted ESLint | **PASS.** Zero errors. The 18 unused-variable warnings in the selection reducer and snapshot actions matched the rule and message counts in HEAD. |
+| User acceptance and dense-grid resource measurements | **NOT RUN.** User acceptance is pending. Stage 5 covers sustained grid load. |
+
+**Recommended manual check.** Open snapshot 13 and compare v1a and v2a. In the Snapshots list select snapshot 14, where v1a opens in 2D and v2a shows x0305a. Switch v1a to 3D to recover its saved view. Select snapshot 13 again to restore both original maps and cameras.
+
+### 5. Verify the integrated grid under load
+
+**Deliverable.** Record results for a representative target on the Django stack, including a dense visible grid at 50% card size. Compare Preview alone, Preview plus two live cards, and all visible cards in 3D. Record visible/live canvas counts, time to first usable card and to all cards ready, tab memory, worker/context counts and native resources after repeated scroll/open/close cycles. Look for context loss, growing resource counts after settling, or input affecting another view.
+
+**Depends on** stage 4, a target with multiple mapped inspirations and a legacy snapshot fixture. Record any unavailable fixture explicitly.
+
+**Automated checks.** Run affected Review, snapshot, native adapter, boundary, display-queue and pose-transfer suites first. Then run `yarn test:ci`, `yarn build` and `yarn verify:moorhen-assets`. Record results separately from browser observations.
+
+**Manual checks.** Mix all three modes, change sorting and filters, resize the panel and switch snapshots during a pending map load. Verify scrolling, main-view ligand and map toggles, pose transfer and layout movement. Reopen Review and compare the restored cameras and maps with the saved views.
+
+#### Chrome measurements, 2026-12-01
+
+Used [Django snapshot 13](http://127.0.0.1:8080/viewer/react/projects/9/13) on A71EV2A in Chrome 148 on Windows (Core i7-12700H, 20 logical processors, 31.7 GiB RAM). At 50% card size and a 2560 × 1313 CSS-pixel viewport, all five available designs fitted in one row. Both 3D configurations kept the same two event maps visible, x0188a on v1a and x0229b on v2a. The three additional cards displayed ligands only.
+
+| Production configuration | Live WebGL contexts | Worker scopes | Card ligands / contoured maps | First card usable, median | All 3D cards usable, median | Chrome page memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Preview alone, Review closed | 1 | 21 | 0 / 0 | — | — | 3,862.9 MiB |
+| Preview and two 3D cards | 3 | 63 | 7 / 2 | 7.03 s | 7.03 s | 11,148.3 MiB |
+| Preview and all five 3D cards | 6 | 126 | 16 / 2 | 7.05 s | 16.01 s | 22,084.9 MiB |
+
+Timed three warm reopens per configuration on production build `823c03e90fbf38b608c4`, with no concurrent build or Jest run. Timing started at the Review click and stopped on the first animation frame with the ligand canvas fitted and accepting input. Confirmed map contours separately after settling. The two-card runs finished in 7.885, 7.025 and 7.025 seconds. The five-card runs finished in 15.049, 16.011 and 19.021 seconds. Chrome's `measureUserAgentSpecificMemory()` estimated memory attributed to the page and its workers. These are individual settled samples. Physical process RSS, peak GPU memory, cold downloads and targets with more than five visible designs were unmeasured.
+
+At 590 × 900 the grid displayed three live cards at the top and two at the bottom. Three end-to-end scroll cycles alternated between 84 and 63 worker scopes and restored all eight camera values on every return. At full width all five scenes returned, including both contours. Rotating, panning and zooming v4a changed only v4a's camera. The other four cards and the main Preview had zero camera drift.
+
+Across reopen and scroll cycles, 46 instrumented retiring frames reached page hide with zero native molecules, maps, ligand representation buffers and contour buffers. Their WebGL contexts were released during disposal. No mounted viewer lost its context. After closing Review the page settled at 21 workers and 3,857.6 MiB. An early diagnostic retained a detached frame through its map-name array. Copying names into the parent page removed that measurement artifact. A further closed-panel sample measured 3,854 MiB.
+
+#### Sorting fix and integrated checks
+
+**FAIL before the fix.** Reversing the grid moved keyed card elements with live iframes. Chrome reset their iframe documents and a card could remain on “Loading 3D ligands…” or show “File is not a constructor”. The grid now gives a new 3D scene key only to a mounted card that React will physically move behind a retained sibling. This lets that scene save its camera and dispose while its original document is still connected. The replacement uses the existing bounded startup queue and restores the card's map selection. A filter that only removes other cards keeps surviving viewers live. [Grid](../js/components/preview/review/ReviewGrid.js) · [RHS panel](../js/components/preview/review/RhsReviewPanel.js) · [Mode selector](../js/components/preview/review/ReviewInteractionImage.js) · [Regression test](../js/components/preview/review/ReviewGrid.test.js)
+
+| Chrome check on fixed production build `1f4b961d87e41fce6a88` | Result |
+| --- | --- |
+| Mixed modes and rapid reorder | **PASS.** With three 3D cards, one Interactions card and one 2D card, reversed the order, filtered to the single red design, cleared the filter and reversed twice during startup. All three native scenes returned with their original ligand counts, contours and exact cameras. |
+| Reopen and scroll | **PASS.** A further warm reopen took 5.98 s for two cards. With five it took 6.02 s to the first and 13.04 s to all five. At 50%, settled memory measured 11,170.0 MiB and 22,068.8 MiB respectively. Scrolled from three visible cards to two and back, then restored full width. All five cameras matched and both contours returned. |
+| Native cleanup | **PASS.** All 30 additional instrumented retiring frames reached page hide with zero native molecules, maps, representation buffers and contour buffers. All 30 contexts were released. Zero context losses occurred on mounted cards. Closing Review returned to zero card iframes, one main context, 21 worker scopes and 3,872.1 MiB of page memory. |
+| Resize and layout movement | **PASS.** Dragged the Review divider from a 540 px grid viewport to 607 px and back with five cards live. Switched Default → NGL left → Default with two cards live. The main canvas kept the same Chrome DOM identity and every tested card retained its exact camera and contours. |
+| Main Preview and pose transfer | **PASS.** Toggled x0229b ligand and density on and off in the main viewer. Confirmed one new native ligand and one contoured main map. Transferred the active RHS ligand v1a → v2a → v1a using the toolbar. All five card cameras and their two contours stayed unchanged. |
+| Snapshot switch during a pending map | **PASS.** Delayed one x0229b event fetch in v1a's frame and switched 13 → 14 after the request started. Its abort signal fired. Snapshot 14 showed only v2a in 3D with its x0305a contour. Switching back to 13 restored both original maps and exact cameras. The main canvas kept the same identity throughout. No snapshot was written during stage 5. |
+| Development bundle | **PASS.** Restored the running development server's Django stats. Both main and review-card bundle URLs returned HTTP 200 on port 3030. Loaded snapshot 13 on that bundle, selected 50%, reversed the two live cards and closed Review. Both native maps and exact cameras returned after sorting. All four sampled retiring frames released their native resources. |
+
+| Automated verification | Result |
+| --- | --- |
+| Focused and regression suites | **PASS.** Before the sorting fix, 163 tests across 14 Review, snapshot, native adapter, viewer boundary, display-queue and pose-transfer suites passed. After the fix, `yarn test:ci --runTestsByPath` passed 30 tests across ReviewGrid, Review3DImage, ReviewInteractionImage and RhsSharedFilters. The added test covers reversal, a physically moved middle card whose index stays the same, and filter removal/reinsertion that preserves the other scenes. |
+| Full Jest suite | **PASS.** `yarn test:ci` passed 991/991 tests before the fix and 992/992 after it. Both runs covered all 137 suites. |
+| Production and asset integrity | **PASS.** `yarn build` validated the Django stats contract with the two existing bundle-size warnings. `yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). |
+| Static checks | **PASS.** Targeted ESLint on all four changed JavaScript files completed without warnings. Prettier reported all four formatted. |
+
+**Recommended manual check.** Open snapshot 13 at 50%, switch the remaining three cards to 3D and rotate one of them. Reverse the sort, narrow the window, scroll to the other row and back, then close and reopen Review. Check that the rotation and two mapped inspirations return to their respective cards. User acceptance is pending.
+
+## Open questions and deferred scope
+
+The product decisions needed to plan the feature are resolved. Stage 5 measured five visible 3D cards on one Windows machine. Each extra live viewer added 21 worker scopes on that machine, and five cards plus Preview exceeded 21 GiB of Chrome-attributed memory. Larger grids and other hardware remain unmeasured. User acceptance is pending. Per-map contour editors, additional density types and protein display are outside this revision.
+
+## Original planning verification, 2026-12-01
+
+- **PASS — source inspection.** Traced the existing card modes, inspiration deduplication, event-file mapping, mass-weighted fit, host lifecycle and both snapshot save entry points. Checked the installed Moorhen source map for document-level input and the container’s view-only rendering path.
+- **PASS — plan checks.** A local Node check resolved all 14 relative links, confirmed the backlink and found an automated and a manual check section in each of the five stages. The new file had no trailing whitespace. `git diff --check` passed for the existing plan, with Git’s LF-to-CRLF working-copy warning.
+- **NOT RUN — application tests, build, asset verification and browser checks.** This change is a plan. The native concurrency, visual alignment, snapshot and performance checks above are scheduled for implementation.
+- **User acceptance pending.** Append actual code paths, results, limitations and remaining manual checks after each implemented stage.
