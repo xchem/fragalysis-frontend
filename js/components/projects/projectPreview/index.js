@@ -180,7 +180,7 @@ export const ProjectPreview = memo(({}) => {
   }, [currentSnapshotID, dispatch, projectId, snapshotId, isActionRestoring, isActionRestored, canShow, stage]);
 
   if (canShow === false) {
-    toast('Not valid snapshot!');
+    toast('Not a valid snapshot.  Do you need to be logged in?');
   }
 
   console.log(

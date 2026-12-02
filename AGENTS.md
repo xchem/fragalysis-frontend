@@ -12,6 +12,8 @@ permission. A general request to fix a nearby bug is not implicit permission to 
 
 ## Before changing code
 
+- Keep all changes within the frontend unless the user specifically requests backend changes. If a fix or feature
+  requires a backend change, tell the user what must change and why. Make that change only on the user's explicit request.
 - Keep changes narrow. Do not combine a requested fix with Redux, hooks, naming, styling, or dependency cleanup.
 - Read the nearest tests and current implementation before changing guarded code. The completed viewer migration is
   described in `docs/moorhen-migration-stages-20-21-moorhen-only.md`; deployment requirements are in

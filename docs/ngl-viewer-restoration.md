@@ -188,3 +188,23 @@ native operations or stage tasks, no lost WebGL context and no console errors. N
 The verified scene was saved as `ngl-930-optimized.jpg` in the session's visualization directory. The closed-drawer run
 is approximately 5.7 times faster than the earlier 10.5-minute acceptance observation; the different drawer interactions
 in that earlier run mean this is an end-to-end comparison rather than an isolated throughput speedup.
+
+## Mouse controls in Preview
+
+The drawer uses the same `VIEWER_ENGINE` setting as the main viewer host. When adding a viewer, add its display name
+and verified bindings to `js/components/preview/viewerControls/mouseControlsByViewer.js`. An engine without an entry
+gets a message explaining that its controls are undocumented.
+
+The Moorhen entries follow the WebGL mouse handlers and default shortcuts shipped with 1.2.0-beta.0. With the pointer
+over the canvas, H opens Moorhen's own list of current shortcuts. The NGL entries follow the default mouse and key
+presets shipped with 2.0.0-dev.37.
+
+- **PASS** — Focused Jest run for `mouseControls.test.js` and `ViewerView.test.js`, five tests across two suites.
+- **PASS** — Opened and closed the drawer on a public target in the local Django Preview with headless Edge.
+  Moorhen showed 16 rows. Wheel zoom, middle-drag pan, Ctrl-scroll and right-click produced their native events.
+  A second isolated browser selected NGL by overriding the engine constant in its own development bundle response.
+  The NGL canvas mounted and its drawer showed 17 rows.
+- **PASS** — Targeted ESLint reported no errors and two existing unused-import warnings in the viewer toolbar.
+- **Follow-up** — Removed the Ctrl + scroll and Double-click on density entries from the Moorhen drawer at the user's
+  request. All three tests in `mouseControls.test.js` passed, including checks for both omissions and the NGL scroll entry.
+- **User acceptance pending** — Open **Mouse controls**, check the viewer name, and try its pan gesture on a model.
