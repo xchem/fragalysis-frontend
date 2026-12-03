@@ -71,10 +71,6 @@ export const QualityStatusModal = memo(
 
     const { toastInfo } = useContext(ToastContext);
 
-    const getPeerReviews = useCallback(() => {
-      return statuses?.filter(status => status.main_status === false);
-    }, [statuses]);
-
     const getDateDifference = useCallback(date => {
       const now = new Date();
       const then = new Date(date);

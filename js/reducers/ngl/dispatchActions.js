@@ -33,7 +33,6 @@ import {
   removeFromProteinList,
   removeFromSurfaceList,
   removeFromDensityList,
-  removeFromDensityListType,
   removeFromArtefactsChainList
 } from '../selection/actions';
 import { VIEWS } from '../../constants/constants';

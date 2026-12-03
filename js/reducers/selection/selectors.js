@@ -5,7 +5,6 @@ import { hasIdMembership } from './selectionMembership';
 const getCurrentCompoundClass = state => state.previewReducers.compounds.currentCompoundClass;
 const getVectorList = state => state.selectionReducers.vector_list;
 const getCurrentVector = state => state.selectionReducers.currentVector;
-const getBondColorMapOfVectors = state => state.selectionReducers.bondColorMapOfVectors;
 const getCompoundsOfVectors = state => state.selectionReducers.compoundsOfVectors;
 
 const fragmentDisplayList = state => state.selectionReducers.fragmentDisplayList;
@@ -42,17 +41,6 @@ export const getAllCurrentVectorCompounds = createSelector(
   (compoundsOfVectors, currentMolecule) => {
     if (currentMolecule && currentMolecule.smiles && compoundsOfVectors) {
       return compoundsOfVectors[currentMolecule.smiles];
-    }
-    return null;
-  }
-);
-
-export const getAllCurrentBondColorMapOfVectors = createSelector(
-  getBondColorMapOfVectors,
-  getMoleculeOfCurrentVector,
-  (bondColorMapOfVectors, currentMolecule) => {
-    if (currentMolecule && currentMolecule.smiles && bondColorMapOfVectors) {
-      return bondColorMapOfVectors[currentMolecule.smiles];
     }
     return null;
   }

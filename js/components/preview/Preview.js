@@ -12,14 +12,12 @@ import { TagDetailsLHS } from './tags/details/tagDetailsLHS';
 import { withUpdatingTarget } from '../target/withUpdatingTarget';
 import { VIEWS } from '../../constants/constants';
 import { withLoadingProtein } from './withLoadingProtein';
-import { withLoadingJobSpecs } from './withLoadingJobSpecs';
 import { withSnapshotManagement } from '../snapshot/withSnapshotManagement';
 import { useDispatch, useSelector } from 'react-redux';
 import { NewSnapshotModal } from '../snapshot/modals/newSnapshotModal';
 import { SaveSnapshotBeforeExit } from '../snapshot/modals/saveSnapshotBeforeExit';
 import { ModalShareSnapshot } from '../snapshot/modals/modalShareSnapshot';
 import { DownloadStructureDialog } from '../snapshot/modals/downloadStructuresDialog';
-//import HotspotList from '../hotspot/hotspotList';
 import { loadDatasetCompoundsWithScores, loadDataSets } from '../datasets/redux/dispatchActions';
 import {
   resetDatasetsState,
@@ -39,7 +37,7 @@ import { useUpdateGridLayout } from './useUpdateGridLayout';
 import { createHtmlPortalNode, InPortal, OutPortal } from 'react-reverse-portal';
 import { ResizableLayout } from './ResizableLayout';
 import { loadMoleculesAndTagsNew } from './tags/redux/dispatchActions';
-import { getTagMolecules, getTags } from './tags/api/tagsApi';
+import { getTags } from './tags/api/tagsApi';
 import { compareTagsAsc } from './tags/utils/tagUtils';
 import {
   setLHSDataIsLoaded,
@@ -401,9 +399,7 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
   );
 });
 
-const PreviewContainer = withLoadingJobSpecs(
-  withLoadingProjects(withSnapshotManagement(withUpdatingTarget(withLoadingProtein(Preview))))
-);
+const PreviewContainer = withLoadingProjects(withSnapshotManagement(withUpdatingTarget(withLoadingProtein(Preview))));
 
 export default memo(props => {
   const { toastWarning } = useContext(ToastContext);

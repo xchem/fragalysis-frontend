@@ -4,19 +4,12 @@ import {
   appendInformationList,
   removeFromFragmentDisplayList,
   removeFromQualityList,
-  resetCompoundsOfVectors,
   setVectorList,
   updateBondColorMapOfCompounds,
-  resetBondColorMapOfVectors,
   setCurrentVector,
-  setHideAll,
-  removeFromInformationList,
-  setArrowUpDown,
   setMolListToEdit,
   setSelectAllMolecules,
   setUnselectAllMolecules,
-  setTagEditorOpen,
-  setMoleculeForTagEdit,
   setSelectVisiblePoses,
   setUnselectVisiblePoses,
   appendToBeDisplayedList,
@@ -34,11 +27,8 @@ import {
   generateMoleculeObject
 } from '../../../nglView/generatingObjects';
 import { VIEWS } from '../../../../constants/constants';
-import { api } from '../../../../utils/api';
 import { colourList } from '../utils/color';
 import { setNglViewParams } from '../../../../reducers/ngl/actions';
-import { setCompoundImage } from '../../summary/redux/actions';
-import { noCompoundImage } from '../../summary/redux/reducer';
 import { getMoleculeOfCurrentVector } from '../../../../reducers/selection/selectors';
 import { resetCurrentCompoundSettingsWithoutSelection } from '../../compounds/redux/actions';
 import {
@@ -47,15 +37,13 @@ import {
   updateLHSCompound,
   updateMoleculeInMolLists
 } from '../../../../reducers/api/actions';
-import { MOL_TYPE } from './constants';
 import {
   addImageToCache,
   disableMoleculeNglControlButton,
   enableMoleculeNglControlButton,
   setMoleculeNglControlButtons
 } from './actions';
-import { OBJECT_TYPE, DENSITY_MAPS, NGL_PARAMS } from '../../../nglView/constants';
-import { getRepresentationsByType } from '../../../nglView/generatingObjects';
+import { DENSITY_MAPS, NGL_PARAMS } from '../../../nglView/constants';
 import { readQualityInformation } from '../../../../viewer/qualityInformation';
 import { getLigandData } from '../../tags/redux/dispatchActions';
 import { appendRHSSelectedTag, appendLHSSelectedTag } from '../../../../reducers/selection/actions';
@@ -105,32 +93,6 @@ const generateBondColorMap = inputDict => {
     }
   }
   return out_d;
-};
-
-export const autoHideTagEditorDialogsOnScroll = ({ tagEditorRef, scrollBarRef }) => (dispatch, getState) => {
-  const state = getState();
-  const isOpenTagEditor = state.selectionReducers.tagEditorOpened;
-
-  const currentBoundingClientRectTagEdit =
-    (tagEditorRef.current && tagEditorRef.current.getBoundingClientRect()) || null;
-
-  const scrollBarBoundingClientRect = (scrollBarRef.current && scrollBarRef.current.getBoundingClientRect()) || null;
-
-  if (
-    isOpenTagEditor &&
-    currentBoundingClientRectTagEdit !== null &&
-    scrollBarBoundingClientRect !== null &&
-    currentBoundingClientRectTagEdit.x !== 0 &&
-    currentBoundingClientRectTagEdit.y !== 0
-  ) {
-    if (
-      Math.round(currentBoundingClientRectTagEdit.top) < Math.round(scrollBarBoundingClientRect.top) ||
-      Math.abs(scrollBarBoundingClientRect.bottom - currentBoundingClientRectTagEdit.top) < 42
-    ) {
-      dispatch(setTagEditorOpen(false));
-      dispatch(setMoleculeForTagEdit([]));
-    }
-  }
 };
 
 export const getViewUrl = (get_view, data) => {
@@ -306,24 +268,6 @@ export const getDensityChangedParams = densitySettingsObject => (dispatch, getSt
   };
 };
 
-export const addDensityCustomView = (
-  stage,
-  data,
-  colourToggle,
-  isWireframeStyle,
-  skipTracking = false,
-  representations = undefined
-) => async (dispatch, getState) => {
-  const state = getState();
-  const viewParams = state.nglReducers.viewParams;
-  if (data.proteinData) {
-    return dispatch(setDensityCustom(stage, data, colourToggle, isWireframeStyle, skipTracking, representations));
-  } else {
-    await dispatch(getDensityMapData(data));
-    return dispatch(setDensityCustom(stage, data, colourToggle, isWireframeStyle, skipTracking, representations));
-  }
-};
-
 export const toggleDensityWireframe = (currentWireframeSetting, densityData) => dispatch => {
   const invertedWireframe = !currentWireframeSetting;
   dispatch(setNglViewParams(NGL_PARAMS.contour_DENSITY, invertedWireframe));
@@ -339,27 +283,6 @@ export const toggleDensityWireframe = (currentWireframeSetting, densityData) => 
   }
 
   return { ...densityData };
-};
-
-const setDensityCustom = (
-  stage,
-  data,
-  colourToggle,
-  isWireframeStyle,
-  skipTracking = false,
-  representations = undefined
-) => async (dispatch, getState) => {
-  dispatch(
-    appendToBeDisplayedList({
-      type: NGL_OBJECTS.DENSITY_CUSTOM,
-      id: data.id,
-      display: true,
-      representations: representations,
-      isWireframeStyle: isWireframeStyle,
-      densityData: data.proteinData,
-      center: false
-    })
-  );
 };
 
 export const removeDensity = (
@@ -524,10 +447,6 @@ export const addInformation = data => dispatch => {
   dispatch(appendInformationList(generateMoleculeId(data)));
 };
 
-export const removeInformation = data => dispatch => {
-  dispatch(removeFromInformationList(generateMoleculeId(data)));
-};
-
 /**
  * Display the ligand and the default protein representation for the first pose.
  */
@@ -558,18 +477,6 @@ export const initializeMolecules = majorView => (dispatch, getState) => {
         );
       }
     }
-  }
-};
-
-export const getFirstTag = () => (dispatch, getState) => {
-  const siteCategoryId = dispatch(getSiteCategoryId());
-  if (siteCategoryId) {
-    const state = getState();
-    const tagsList = state.apiReducers.tagList;
-    const foundTags = tagsList.filter(t => t.category === siteCategoryId);
-    return foundTags && foundTags.length > 0 ? foundTags[0] : null;
-  } else {
-    return null;
   }
 };
 
@@ -643,41 +550,6 @@ export const getFirstMolOfFirstCompound = tag => (dispatch, getState) => {
   }
 };
 
-export const getFirstMoleculeForTag = tagId => (dispatch, getState) => {
-  const state = getState();
-  const molList = state.apiReducers.all_mol_lists;
-  const molsForTag = molList.filter(mol => {
-    const tags = mol.tags_set.filter(id => id === tagId);
-    if (tags && tags.length > 0) {
-      return true;
-    } else {
-      return false;
-    }
-  });
-  return molsForTag && molsForTag.length > 0 ? molsForTag[0] : null;
-};
-
-export const getFirstMolecule = () => (dispatch, getState) => {
-  const state = getState();
-  const molList = state.apiReducers.all_mol_lists;
-  if (molList && molList.length > 0) {
-    return molList[0];
-  } else {
-    return null;
-  }
-};
-
-export const getSiteCategoryId = () => (dispatch, getState) => {
-  const state = getState();
-  const categoriesList = state.apiReducers.categoryList;
-  const foundCategories = categoriesList.filter(c => c.category.toLowerCase('site'));
-  if (foundCategories && foundCategories.length > 0) {
-    return foundCategories[0].id;
-  } else {
-    return null;
-  }
-};
-
 export const getCategoryById = categoryId => (dispatch, getState) => {
   const state = getState();
   const categoriesList = state.apiReducers.categoryList;
@@ -687,138 +559,6 @@ export const getCategoryById = categoryId => (dispatch, getState) => {
   } else {
     return null;
   }
-};
-
-export const hideAllSelectedMolecules = (stage, currentMolecules, isHideAll, skipTracking) => (dispatch, getState) => {
-  const state = getState();
-  const fragmentDisplayList = state.selectionReducers.fragmentDisplayList;
-  const complexList = state.selectionReducers.complexList;
-  const vectorOnList = state.selectionReducers.vectorOnList;
-  const surfaceList = state.selectionReducers.surfaceList;
-  const proteinList = state.selectionReducers.proteinList;
-  const artefactsChainList = state.selectionReducers.artefactsChainList;
-  const densityList = state.selectionReducers.densityList;
-  const qualityList = state.selectionReducers.qualityList;
-
-  let ligandDataList = [];
-  let complexDataList = [];
-  let vectorOnDataList = [];
-  let surfaceDataList = [];
-  let proteinDataList = [];
-  let densityDataList = [];
-  let qualityDataList = [];
-
-  fragmentDisplayList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      ligandDataList.push(data);
-      dispatch(removeLigand(stage, data, skipTracking));
-    }
-  });
-  complexList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      complexDataList.push(data);
-      dispatch(removeComplex(stage, data, colourList[0], skipTracking));
-    }
-  });
-  vectorOnList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      vectorOnDataList.push(data);
-      dispatch(removeVector(stage, data, skipTracking));
-    }
-  });
-
-  // remove Surface
-  surfaceList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      surfaceDataList.push(data);
-      dispatch(removeSurface(stage, data, colourList[0], skipTracking));
-    }
-  });
-
-  // remove Protein
-  proteinList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      proteinDataList.push(data);
-      dispatch(removeHitProtein(stage, data, colourList[0], skipTracking));
-    }
-  });
-
-  artefactsChainList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      proteinDataList.push(data);
-      dispatch(removeArtefactChain(stage, data, colourList[0], skipTracking));
-    }
-  });
-
-  densityList.forEach(d => {
-    const data = currentMolecules.find(molecule => molecule.id === d.id);
-    if (data) {
-      densityDataList.push(data);
-      dispatch(removeDensity(stage, data, colourList[0], skipTracking));
-    }
-  });
-
-  qualityList.forEach(moleculeId => {
-    const data = currentMolecules.find(molecule => molecule.id === moleculeId);
-    if (data) {
-      qualityList.push(data);
-      dispatch(removeQuality(stage, data, colourList[0], skipTracking));
-    }
-  });
-
-  // vector_list
-  dispatch(setVectorList([]));
-  dispatch(resetCompoundsOfVectors());
-  dispatch(resetBondColorMapOfVectors());
-  dispatch(setCompoundImage(noCompoundImage));
-};
-
-export const moveSelectedMolSettings = (stage, item, newItem, data, skipTracking) => (dispatch, getState) => {
-  const promises = [];
-  if (newItem && data) {
-    if (data.isLigandOn) {
-      const ligandRepresentations = getRepresentationsByType(data.objectsInView, item, OBJECT_TYPE.LIGAND);
-      promises.push(
-        dispatch(
-          addLigand(stage, newItem, data.colourToggle, false, data.isQualityOn, skipTracking, ligandRepresentations)
-        )
-      );
-    }
-    if (data.isProteinOn) {
-      const proteinRepresentations = getRepresentationsByType(data.objectsInView, item, OBJECT_TYPE.HIT_PROTEIN);
-      promises.push(
-        dispatch(addHitProtein(stage, newItem, data.colourToggle, false, skipTracking, proteinRepresentations))
-      );
-    }
-    if (data.isArtefactChainOn) {
-      const artefactChainRepresentations = getRepresentationsByType(data.objectsInView, item, OBJECT_TYPE.ARTEFACTS);
-      promises.push(
-        dispatch(addArtefactChain(stage, newItem, data.colourToggle, false, skipTracking, artefactChainRepresentations))
-      );
-    }
-    if (data.isComplexOn) {
-      const complaxRepresentations = getRepresentationsByType(data.objectsInView, item, OBJECT_TYPE.COMPLEX);
-      promises.push(dispatch(addComplex(stage, newItem, data.colourToggle, skipTracking, complaxRepresentations)));
-    }
-    if (data.isSurfaceOn) {
-      const surfaceRepresentations = getRepresentationsByType(data.objectsInView, item, OBJECT_TYPE.SURFACE);
-      promises.push(dispatch(addSurface(stage, newItem, data.colourToggle, skipTracking, surfaceRepresentations)));
-    }
-    if (data.isQualityOn) {
-      const qualityRepresentations = getRepresentationsByType(data.objectsInView, item, OBJECT_TYPE.QUALITY);
-      promises.push(dispatch(addQuality(stage, newItem, data.colourToggle, skipTracking, qualityRepresentations)));
-    }
-    if (data.isVectorOn) {
-      promises.push(dispatch(addVector(stage, newItem, skipTracking)));
-    }
-  }
-  return Promise.all(promises);
 };
 
 export const removeSelectedMolTypes = (majorViewStage, molecules, skipTracking, isInspiration) => (
@@ -999,26 +739,6 @@ export const getProteinData = molecule => dispatch => {
   });
 };
 
-export const getMolImage = (molId, molType, width, height) => (dispatch, getState) => {
-  const state = getState();
-
-  const imageCache = state.previewReducers.molecule.imageCache;
-
-  const molIdStr = molId.toString();
-  if (imageCache.hasOwnProperty(molIdStr)) {
-    return new Promise((resolve, reject) => {
-      resolve(imageCache[molIdStr]);
-    });
-  } else {
-    return loadMolImage(molId, molType, width, height).then(i => {
-      if (!imageCache.hasOwnProperty(molIdStr)) {
-        dispatch(addImageToCache(molId.toString(), i));
-      }
-      return i;
-    });
-  }
-};
-
 /**
  * Get highlight options for a substructure query, this is just based on
  * https://github.com/rdkit/rdkit-js/blob/master/examples/react/src/components/MoleculeStructure/MoleculeStructure.js
@@ -1115,47 +835,6 @@ export const generateAndStoreMolImage = (obs, molType, width, height, RDKitModul
       mol?.delete();
     }
   }
-};
-
-export const loadMolImage = (molId, molType, width, height) => {
-  let url = undefined;
-  if (molType === MOL_TYPE.HIT) {
-    url = new URL(`${base_url}/api/molimg/${molId}/`);
-    url.searchParams.append('width', width);
-    url.searchParams.append('height', height);
-  } else if (molType === MOL_TYPE.DATASET) {
-    url = new URL(`${base_url}/viewer/img_from_smiles/`);
-    url.searchParams.append('width', width);
-    url.searchParams.append('height', height);
-    url.searchParams.append('smiles', molId);
-  } else {
-    console.error('Trying to load image for unknown molecule type.');
-    return Promise.resolve();
-  }
-
-  let onCancel = () => {};
-  return api({
-    url,
-    onCancel
-  }).then(response => {
-    if (molType === MOL_TYPE.HIT) {
-      return response.data['mol_image'];
-    } else {
-      return response.data;
-    }
-  });
-};
-
-/**
- * Performance optimization for moleculeView. Gets objectsInView and passes it to further dispatch requests. It wouldnt
- * do anything else in moleculeView.
- */
-export const moveMoleculeUpDown = (stage, item, newItem, data, direction) => async (dispatch, getState) => {
-  const objectsInView = getState().nglReducers.objectsInView;
-  const dataValue = { ...data, objectsInView };
-
-  await dispatch(moveSelectedMolSettings(stage, item, newItem, dataValue, true));
-  dispatch(setArrowUpDown(item, newItem, direction, dataValue));
 };
 
 /**

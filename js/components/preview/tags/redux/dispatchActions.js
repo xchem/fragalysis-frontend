@@ -1,29 +1,14 @@
 import {
-  setSelectedTagList,
   appendSelectedTagList,
   removeFromSelectedTagList,
   addToastMessage
 } from '../../../../reducers/selection/actions';
 import {
-  setProteinList,
-  setDensityList,
-  setQualityList,
-  setComplexList,
-  setSurfaceList,
-  setFilter,
-  setFragmentDisplayList,
-  setMolGroupSelection,
-  setVectorList,
-  setVectorOnList
-} from '../../../../reducers/selection/actions';
-import {
-  setMolGroupOn,
   updateMoleculeTag,
   setAllMolLists,
   setNoTagsReceived,
   updateTag,
   setTagList,
-  appendTagList,
   setCategoryList,
   setTargetDataLoadingInProgress,
   setAllDataLoaded,
@@ -37,16 +22,12 @@ import {
   setLHSExtraColumns,
   setRHSCompoundsList
 } from '../../../../reducers/api/actions';
-import { setSortDialogOpen } from '../../molecule/redux/actions';
-import { resetCurrentCompoundsSettings } from '../../compounds/redux/actions';
 import {
   updateExistingTag,
   getTags,
   getAllDataNew,
   getTagCategories,
   getCompoundsLHS,
-  getCanonSites,
-  getCanonConformSites,
   getPoses,
   getCompoundIdentifiers,
   getComputedSetInspirationMappings
@@ -75,72 +56,6 @@ export const addSelectedTag = tagItem => dispatch => {
 
 export const removeSelectedTag = tagItem => dispatch => {
   dispatch(removeFromSelectedTagList(tagItem));
-};
-
-export const selectAllTags = (tagsToSelect = null) => (dispatch, getState) => {
-  const state = getState();
-  let tagList = tagsToSelect ? tagsToSelect : state.apiReducers.tagList;
-  tagList.forEach(t => dispatch(appendSelectedTagList(t)));
-};
-
-export const clearAllTags = () => (dispatch, getState) => {
-  const state = getState();
-  let tagList = state.apiReducers.tagList;
-  tagList.forEach(t => dispatch(removeFromSelectedTagList(t)));
-};
-
-export const editTag = ({ tag, data }) => (dispatch, getState) => {
-  tag.text = data.text;
-  tag.color = data.color;
-  tag.forumPost = data.forumPost;
-  tag.category = data.category?.id;
-  let newCategory = data.category?.id === null ? data.category : null;
-  return Promise.resolve(null);
-};
-
-export const addTag = ({ molecule, data }) => (dispatch, getState) => {
-  let tags = data.tags;
-  molecule.tags = tags;
-  let newTags = tags.filter(t => t.id === null);
-  if (newTags) {
-    newTags.forEach(tag => {
-      dispatch(appendTagList(tag));
-    });
-  }
-  return Promise.resolve(null);
-};
-
-export const clearTagSelection = () => (dispatch, getState) => {
-  dispatch(setSelectedTagList([]));
-  dispatch(clearSelectionState());
-};
-
-const clearSelectionState = () => (dispatch, getState) => {
-  dispatch(setMolGroupOn(undefined));
-  dispatch(setMolGroupSelection([]));
-
-  dispatch(setProteinList([]));
-  dispatch(setDensityList([]));
-  dispatch(setQualityList([]));
-  dispatch(setSurfaceList([]));
-  dispatch(setFragmentDisplayList([]));
-  dispatch(setComplexList([]));
-  dispatch(setVectorOnList([]));
-  dispatch(setVectorList([]));
-
-  dispatch(setFilter(undefined));
-  dispatch(setSortDialogOpen(false));
-  dispatch(resetCurrentCompoundsSettings(true));
-};
-
-export const storeData = data => (dispatch, getState) => {
-  const categories = data.tag_categories;
-  const tags = data.tags_info;
-
-  dispatch(setTagSelectorData(categories, tags));
-
-  let allMolecules = [];
-  data.molecules.forEach(mol => {});
 };
 
 /**
@@ -185,22 +100,6 @@ export const getMoleculeForId = molId => (dispatch, getState) => {
   const state = getState();
   const molList = state.apiReducers.all_mol_lists;
   return molList.find(m => m.id === molId);
-};
-
-export const selectTag = tag => (dispatch, getState) => {
-  const state = getState();
-  const selectedTagList = state.selectionReducers.selectedTagList;
-  if (!selectedTagList.some(i => i.id === tag.id)) {
-    dispatch(addSelectedTag(tag));
-  }
-};
-
-export const unselectTag = tag => (dispatch, getState) => {
-  const state = getState();
-  const selectedTagList = state.selectionReducers.selectedTagList;
-  if (selectedTagList.some(i => i.id === tag.id)) {
-    dispatch(removeSelectedTag(tag));
-  }
 };
 
 export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) => {

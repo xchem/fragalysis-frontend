@@ -238,17 +238,6 @@ which is used to for local development.
 
 To return back to debug local stack just revert above mentioned changes.
 
-## To debug jobs
-
-Currently it's not possible to fully debug the job execution but it's possible to debug parts of the process.
-You can debug file transfer and initial job request locally but the upload of the result file and job status
-doesn't work your IP address is not public so Squonk can't make the callback. This (refresh feature) has to be debugged remotely.
-
-Deploy given stack to one of the dev stacks execute job there, connect you local dev env to given remote stack,
-like described above, and you can debug refresh and initial download of the result file.
-
-But remember, you need to make it to the job table or project history (where refresh button is located) **before** the job is finished in squonk otherwise the result file will be downloaded during the intial load of the preview component, so you would not be able to debug refresh feature.
-
 ## Cypress tests
 
 To run the automated Cypress tests, add the login credentials to your `.env` file:

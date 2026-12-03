@@ -493,12 +493,13 @@ describe('in-place snapshot switching', () => {
     expect(store.getActions()).toContainEqual(setSnapshotLoadingInProgress(false));
   });
 
-  it('retains legacy snapshot-state fallback and the initial/job full-state hydration path', async () => {
+  it('hydrates a direct snapshot link from legacy inline state without switching the live viewer', async () => {
     expect.hasAssertions();
     api.mockResolvedValueOnce(responseFor(2)).mockResolvedValueOnce({ data: { state: null } });
     const store = mockStore(baseState());
-    await store.dispatch(changeSnapshot(7, 2, viewer, true, true));
+    await store.dispatch(changeSnapshot(7, 2, viewer, { initialLoad: true }));
     expect(viewer.animateOrientation).not.toHaveBeenCalled();
+    expect(viewer.setOrientation).not.toHaveBeenCalled();
     expect(actionsOf(store, setEntireState)).toHaveLength(1);
     expect(actionsOf(store, reloadSelectionReducer)).toHaveLength(0);
     expect(actionsOf(store, setEntireState)[0].newState.nglReducers.snapshotOrientationApplied).toBe(false);

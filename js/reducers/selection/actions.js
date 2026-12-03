@@ -29,20 +29,6 @@ export const removeFromToBuyList = function(item, index, skipTracking = false) {
   };
 };
 
-export const appendToBuyListAll = function(items) {
-  return {
-    type: constants.APPEND_TO_BUY_LIST_ALL,
-    items: items
-  };
-};
-
-export const removeFromToBuyListAll = function(items) {
-  return {
-    type: constants.REMOVE_FROM_BUY_LIST_ALL,
-    items: items
-  };
-};
-
 export const setVectorList = function(vectList) {
   return {
     type: constants.SET_VECTOR_LIST,
@@ -81,14 +67,6 @@ export const removeFromFragmentDisplayList = function(item, skipTracking = false
   };
 };
 
-export const setProteinList = function(proteinList, skipTracking = false) {
-  return {
-    type: constants.SET_PROTEIN_LIST,
-    proteinList: proteinList,
-    skipTracking
-  };
-};
-
 export const appendProteinList = function(item, skipTracking = false) {
   return {
     type: constants.APPEND_PROTEIN_LIST,
@@ -102,14 +80,6 @@ export const removeFromProteinList = function(item, skipTracking = false) {
     type: constants.REMOVE_FROM_PROTEIN_LIST,
     item: item,
     skipTracking: skipTracking
-  };
-};
-
-export const setArtefactsChainList = function(artefactsChainList, skipTracking = false) {
-  return {
-    type: constants.SET_ARTEFACTS_CHAIN_LIST,
-    artefactsChainList,
-    skipTracking
   };
 };
 
@@ -153,14 +123,6 @@ export const removeFromComplexList = function(item, skipTracking = false) {
   };
 };
 
-export const setSurfaceList = function(surfaceList, skipTracking = false) {
-  return {
-    type: constants.SET_SURFACE_LIST,
-    surfaceList: surfaceList,
-    skipTracking
-  };
-};
-
 export const appendSurfaceList = function(item, skipTracking = false) {
   return {
     type: constants.APPEND_SURFACE_LIST,
@@ -174,22 +136,6 @@ export const removeFromSurfaceList = function(item, skipTracking = false) {
     type: constants.REMOVE_FROM_SURFACE_LIST,
     item: item,
     skipTracking: skipTracking
-  };
-};
-
-export const appendToDensityListType = (item, skipTracking = false) => {
-  return {
-    type: constants.APPEND_DENSITY_TYPE,
-    item: item,
-    skipTracking
-  };
-};
-
-export const removeFromDensityListType = (item, skipTracking = false) => {
-  return {
-    type: constants.REMOVE_DENSITY_TYPE,
-    item: item,
-    skipTracking
   };
 };
 
@@ -227,13 +173,6 @@ export const setQualityList = function(qualityList, skipTracking = false) {
 export const appendInformationList = function(item) {
   return {
     type: constants.APPEND_INFORMATION_LIST,
-    item: item
-  };
-};
-
-export const removeFromInformationList = function(item) {
-  return {
-    type: constants.REMOVE_FROM_INFORMATION_LIST,
     item: item
   };
 };
@@ -306,27 +245,9 @@ export const setFilter = filter => ({
   payload: filter
 });
 
-export const setTargetFilter = filter => ({
-  type: constants.SET_TARGET_FILTER,
-  payload: filter
-});
-
-export const resetFilters = filter => ({
-  type: constants.RESET_FILTER,
-  payload: filter
-});
-
-export const resetCompoundsOfVectors = () => ({
-  type: constants.RESET_COMPOUNDS_OF_VECTORS
-});
-
 export const updateVectorCompounds = (key, value) => ({
   type: constants.UPDATE_VECTOR_COMPOUNDS,
   payload: { key, value }
-});
-
-export const resetBondColorMapOfVectors = () => ({
-  type: constants.RESET_BOND_COLOR_MAP_OF_VECTORS
 });
 
 export const updateBondColorMapOfCompounds = (key, value) => ({
@@ -359,30 +280,6 @@ export const setDeselectedAllByType = (type, items, isInspiration) => ({
   type: constants.SET_DESELECTED_ALL_BY_TYPE,
   payload: { type, items, isInspiration }
 });
-
-export const setHideAll = (data, isHide = true) => ({
-  type: constants.SET_HIDE_ALL,
-  isHide: isHide,
-  data: data
-});
-
-export const setArrowUpDown = (item, newItem, arrowType, data) => ({
-  type: constants.SET_ARROW_UP_DOWN,
-  payload: {
-    item: item,
-    newItem: newItem,
-    arrowType: arrowType,
-    data
-  }
-});
-
-export const setSelectedTagList = function(selectedTagList, skipTracking = false) {
-  return {
-    type: constants.SET_SELECTED_TAG_LIST,
-    selectedTagList: selectedTagList,
-    skipTracking
-  };
-};
 
 export const appendSelectedTagList = function(item, skipTracking = false) {
   return {
@@ -496,13 +393,6 @@ export const setRHSCompoundsInitialized = isInitialized => {
   };
 };
 
-export const setTagFilteringMode = isExclusive => {
-  return {
-    type: constants.SWITCH_TAG_FILTERING_MODE,
-    mode: isExclusive
-  };
-};
-
 export const setIsTagGlobalEdit = isGlobalEdit => {
   return {
     type: constants.SET_IS_TAG_GLOBAL_EDIT,
@@ -542,20 +432,6 @@ export const setTagToEdit = tag => {
   return {
     type: constants.SET_TAG_TO_EDIT,
     tagToEdit: tag
-  };
-};
-
-export const setDisplayAllMolecules = displayAllMolecules => {
-  return {
-    type: constants.SET_DISPLAY_ALL_MOLECULES,
-    displayAllMolecules: displayAllMolecules
-  };
-};
-
-export const setDisplayUntaggedMolecules = displayUntaggedMolecules => {
-  return {
-    type: constants.SET_DISPLAY_UNTAGGED_MOLECULES,
-    displayUntaggedMolecules: displayUntaggedMolecules
   };
 };
 
@@ -607,13 +483,6 @@ export const setShowDisplayedMolecules = (showDisplayedMolecules, side = 'lhs') 
     type: constants.SET_SHOW_DISPLAYED_MOLECULES,
     showDisplayedMolecules: showDisplayedMolecules,
     side
-  };
-};
-
-export const setTagDetailView = tagDetailView => {
-  return {
-    type: constants.SET_TAG_DETAIL_VIEW,
-    payload: tagDetailView
   };
 };
 
@@ -718,11 +587,6 @@ export const removeRHSSelectedTag = tag => {
   };
 };
 
-export const setResizableLayout = projects => ({
-  type: constants.SET_RESIZABLE_LAYOUT,
-  payload: projects
-});
-
 export const setAssignTagView = assignTagView => {
   return {
     type: constants.SET_ASSIGN_TAGS_VIEW,
@@ -748,13 +612,6 @@ export const addToastMessage = toastMessage => {
   return {
     type: constants.ADD_TOAST_MESSAGE,
     toastMessage: toastMessage
-  };
-};
-
-export const setScrollFiredForLHS = isFired => {
-  return {
-    type: constants.SET_SCROLL_FIRED_FOR_LHS,
-    isFired: isFired
   };
 };
 

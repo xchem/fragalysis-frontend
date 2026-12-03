@@ -142,7 +142,7 @@ Snapshot behaviour is the highest-risk area. Always inspect
   the final frame can paint. Preserve request ownership, live-state rebasing, native-animation cancellation and manual
   interruption; do not reapply the saved camera after the user interrupts it. Initial hydration remains separate.
 
-Full-state replacement is still used for initial project/snapshot hydration and job-execution overlays. Do not merge
+Full-state replacement is still used for initial project/snapshot hydration. Do not merge
 that path with the in-place user switch merely because both ultimately load snapshot data.
 
 ## Viewer and rendering contracts

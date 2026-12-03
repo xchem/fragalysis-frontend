@@ -22,7 +22,6 @@ import SearchField from '../../../common/Components/SearchField';
 import { setPanelsExpanded } from '../../../../reducers/layout/actions';
 import { withStyles } from '../../../../ui/styles';
 import { blue } from '@mui/material/colors';
-import { selectAllTags, clearAllTags } from '../redux/dispatchActions';
 import { Button } from '../../../common/Inputs/Button';
 import { LoadingContext } from '../../../loading';
 import { EditTagsModal } from '../modal/editTagsModal';

@@ -9,7 +9,6 @@ import {
   setRHSTagDetailView,
   setRHSSelectedTags
 } from '../../../../reducers/selection/actions';
-import { selectAllTags, clearAllTags } from '../redux/dispatchActions';
 import TagDetails from './tagDetails';
 import { TagDetailRowRHS } from './tagDetailRowRHS';
 import { TagGridRowsRHS } from './tagGridRowsRHS';

@@ -266,7 +266,6 @@ export const PoseListRHS = memo(({ expandHandler }) => {
       setNextXMolecules: value => dispatch(setNextXMolecules(value)),
       getMoleculeForId: moleculeId => dispatch(getMoleculeForId(moleculeId)),
       applyDirectSelection: majorViewStage => dispatch(applyDirectSelection(majorViewStage)),
-      setCompoundsInitialized: value => dispatch(setRHSCompoundsInitialized(value)),
       initializeFilter: (objectSelection, joinedMolecules) =>
         dispatch(initializeFilter(objectSelection, joinedMolecules)),
       onInitialize: ({

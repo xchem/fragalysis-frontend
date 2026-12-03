@@ -15,7 +15,7 @@ import {
   isDiscourseAvailable,
   openDiscourseLink
 } from '../../../../utils/discourse';
-import { setTagToEdit, appendToMolListToEdit, removeFromMolListToEdit } from '../../../../reducers/selection/actions';
+import { appendToMolListToEdit, removeFromMolListToEdit } from '../../../../reducers/selection/actions';
 import { setOpenDiscourseErrorModal } from '../../../../reducers/api/actions';
 import { getCategoryById } from '../../molecule/redux/dispatchActions';
 import RichTooltip from '../../../tooltip/RichTooltip';
@@ -130,10 +130,6 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection
       }
     }
     return result;
-  };
-
-  const handleEditTag = tag => {
-    dispatch(setTagToEdit(tag));
   };
 
   const getTagCategoryName = () => {

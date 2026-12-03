@@ -100,7 +100,6 @@ export const LHS_OBSERVATION_VIEW_CONFIG = {
   getBaseColumns: () => cloneColumns(COLUMNS),
   getColumnsWithoutExtras: () => withDefaultDetailWidth(cloneColumns(COLUMNS)),
   getDetailDefaultName: mainObservation => mainObservation?.compound_code,
-  getDetailTitle: ({ mainObservation, targetName }) => mainObservation?.code?.replaceAll(`${targetName}-`, ''),
   baseDetailControlsWidth: 116,
   trailingControls: [
     { key: 'density', Component: DensityControl, width: 13 },
@@ -122,7 +121,6 @@ export const RHS_OBSERVATION_VIEW_CONFIG = {
   getColumnsWithoutExtras: () => withDefaultDetailWidth(cloneColumns(RHS_COLUMNS)),
   getObservationCode: item => item?.code || item?.display_name || getMainObservation(item)?.code || '',
   getDetailDefaultName: mainObservation => mainObservation?.virtual_name,
-  getDetailTitle: ({ mainObservation }) => mainObservation?.virtual_identifier,
   baseDetailControlsWidth: 100,
   trailingControls: [{ key: 'inspirations', Component: ComputedInspirationsControl, width: 13 }],
   tagPopoverPlacement: 'left-start',
