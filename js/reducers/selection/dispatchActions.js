@@ -18,23 +18,6 @@ export const selectVectorAndResetCompounds = vectorSmile => async (dispatch, get
   dispatch(setCurrentCompounds(currentCompoundsList));
 };
 
-export const getListedMolecules = (object_selection, cached_mol_lists) => {
-  let molecules = [];
-  if ((object_selection || []).length) {
-    for (let molgroupId of object_selection) {
-      // Selected molecule groups
-      const molGroup = cached_mol_lists[molgroupId];
-      if (molGroup) {
-        molecules = molecules.concat(molGroup);
-      } else {
-        console.log(`Molecule group ${molgroupId} not found in cached list`);
-      }
-    }
-  }
-
-  return molecules;
-};
-
 export const initializeFilter = (object_selection, cached_mol_lists) => (dispatch, getState) => {
   const state = getState();
   if (!object_selection || !cached_mol_lists) {

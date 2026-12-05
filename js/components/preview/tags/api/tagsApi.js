@@ -61,36 +61,12 @@ export const getAllDataNew = async targetId => {
   });
 };
 
-export const getCanonSites = async targetId => {
-  return api({ url: `${base_url}/api/canon_sites/?target=${targetId}` }).then(response => {
-    if (response?.data) {
-      return response.data?.results;
-    }
-  });
-};
-
-export const getCanonConformSites = async targetId => {
-  return api({ url: `${base_url}/api/canon_site_confs/?target=${targetId}` }).then(response => {
-    if (response?.data) {
-      return response.data?.results;
-    }
-  });
-};
-
 export const getPoses = async targetId => {
   return api({ url: `${base_url}/api/poses/?target=${targetId}` }).then(response => {
     if (response?.data) {
       return response.data?.results;
     }
   });
-};
-
-export const getTagMolecules = async targetId => {
-  return getPaginatedResults(`${base_url}/api/siteobservation_tag/?target=${targetId}`)
-    .then(response => {
-      return response;
-    })
-    .catch(err => console.log(err));
 };
 
 export const getCompoundIdentifiers = async () => {

@@ -1,0 +1,22 @@
+html,
+body,
+#review-card-viewer,
+#review-card-viewer > div {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: black;
+}
+
+/* Keep Moorhen's managers mounted while exposing only the rendering subtree. */
+body > :not(#review-card-viewer),
+#moorhen-main-container > :not(.moorhen__viewport-container),
+.moorhen__viewport-container > :not(.dropzone),
+.dropzone > :not(figure) {
+  display: none !important;
+}
+
+.dropzone figure > canvas {
+  display: block;
+}

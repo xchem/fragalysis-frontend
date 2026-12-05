@@ -13,7 +13,6 @@ import { resetCurrentCompoundsSettings } from '../preview/compounds/redux/action
 import { resetProjectsReducer } from '../projects/redux/actions';
 import { withLoadingProjects } from '../target/withLoadingProjects';
 import { ToastContext } from '../toast';
-import { EditTargetDialog } from '../target/editTargetDialog';
 import { TOAST_LEVELS } from '../toast/constants';
 import { TargetSettingsModal } from '../target/targetSettingsModal';
 import { setEditTargetDialogOpen } from '../target/redux/actions';

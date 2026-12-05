@@ -1,5 +1,6 @@
 import domtoimage from 'dom-to-image-more';
 import { captureScreenOfSnapshotFullScreen, captureScreenOfSnapshotNglScreen } from './browserApi';
+import { bindCardCamera } from '../preview/review/reviewCardCameras';
 
 jest.mock('dom-to-image-more', () => ({ toPng: jest.fn() }));
 
@@ -26,6 +27,48 @@ const createCaptureFixture = () => {
 };
 
 describe('snapshot screen capture', () => {
+  it('places frozen card images in their full-page slots and only captures Preview for the viewer thumbnail', async () => {
+    expect.hasAssertions();
+    const { viewerAdapter } = createCaptureFixture();
+    const getState = () => ({ selectionReducers: {} });
+    const store = { getState, dispatch: jest.fn() };
+    const cards = ['a', 'b'].map(id => {
+      const slot = document.createElement('div');
+      const frame = document.createElement('iframe');
+      slot.appendChild(frame);
+      document.body.appendChild(slot);
+      const captureImage = jest.fn(async () => sceneImage + id);
+      const detach = bindCardCamera(store, id, 0, undefined).attach(
+        {
+          captureImage,
+          getRenderedOrientation: () => null,
+          addOrientationChangeHandler: jest.fn(),
+          removeOrientationChangeHandler: jest.fn()
+        },
+        slot
+      );
+      return { id, slot, frame, captureImage, detach };
+    });
+    try {
+      domtoimage.toPng.mockImplementation(async (node, options) => {
+        for (const { id, frame, slot } of cards) {
+          const clone = slot.cloneNode(false);
+          options.adjustClonedNode(slot, clone, true);
+          const fullPage = node === document.documentElement;
+          expect(options.filter(frame)).toBe(!fullPage);
+          expect(clone.querySelector('img')?.src).toBe(fullPage ? sceneImage + id : undefined);
+          expect(slot.firstChild).toBe(frame);
+        }
+        return sceneImage;
+      });
+      await captureScreenOfSnapshotFullScreen(viewerAdapter)(store.dispatch, getState);
+      await captureScreenOfSnapshotNglScreen(viewerAdapter)(store.dispatch, getState);
+      cards.forEach(card => expect(card.captureImage).toHaveBeenCalledTimes(1));
+    } finally {
+      cards.forEach(card => card.detach());
+    }
+  });
+
   it('replaces a canvas image without rerunning dom-to-image cleanup on its next load', async () => {
     expect.hasAssertions();
     const { canvas, viewerAdapter } = createCaptureFixture();

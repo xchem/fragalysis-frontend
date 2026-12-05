@@ -7,7 +7,6 @@ import { Management } from '../management/management';
 import Tindspect from '../tindspect/Tindspect';
 import Landing from '../landing/Landing';
 import { ProjectPreview } from '../projects/projectPreview';
-import Funders from '../funders/fundersHolder';
 import { withLoadingTargetList } from '../target/withLoadingTargetIdList';
 import { BrowserCheck } from '../errorHandling/browserCheck';
 import { URLS } from './constants';
@@ -100,9 +99,6 @@ const Routes = memo(() => {
               <Landing />
             </TooltipPathProvider>
           </Route>
-          {/* <Route exact path={URLS.funders}>
-            <Funders />
-          </Route> */}
           <Route path={`${URLS.direct}*`}>
             <DirectDisplay />
           </Route>
@@ -120,7 +116,7 @@ const RoutesWithTargetList = withLoadingTargetList(Routes);
 
 const AppRoutes = memo(() => {
   const location = useLocation();
-  const isMoorhenProofRoute = moorhenProofConfig.enabled && location.pathname === URLS.moorhenProof;
+  const isMoorhenProofRoute = moorhenProofConfig.enabled && location.pathname.replace(/\/?$/, '/') === URLS.moorhenProof;
 
   return isMoorhenProofRoute ? (
     <Box width="100%" height="100vh" overflow="hidden">

@@ -7,12 +7,18 @@ const MOORHEN_PUBLIC_DIR = path.join(PROJECT_ROOT, 'node_modules', 'moorhen', 'p
 const MOORHEN_ASSET_DIR = path.join(PROJECT_ROOT, 'bundles', 'moorhen');
 const MOORHEN_ASSET_URL = '/bundles/moorhen';
 const REQUIRED_ASSETS = Object.freeze([
-  'CootWorker.js',
-  'moorhen.js',
-  'moorhen.wasm',
-  'moorhen64.js',
-  'moorhen64.wasm',
-  path.join('baby-gru', 'monomers', 'a', 'ALA.cif')
+  path.join('MoorhenAssets', 'wasm', 'CootWorker.js'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen.js'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen.wasm'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen64.js'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen64.wasm'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi.js'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi.wasm'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi64.js'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi64.wasm'),
+  path.join('MoorhenAssets', 'moorhen.css'),
+  path.join('MoorhenAssets', 'data.tar.gz'),
+  path.join('MoorhenAssets', 'monomers', 'a', 'ALA.cif')
 ]);
 
 const collectAssets = rootDir => {

@@ -1,14 +1,16 @@
+import { createUuid } from '../utils/uuid';
 import ViewerAdapter from './ViewerAdapter';
+import { calculateMoorhenReviewContacts } from './contacts/moorhenReviewContacts';
+import { getReviewLigandFocus, readReviewLigandAtoms } from './reviewLigandGeometry';
 import ContactWorkerClient from './contacts/ContactWorkerClient';
-import { USE_NGL_STYLE_INTERACTIONS } from '../config/viewer';
+import { MOORHEN_LIGAND_BATCH_SIZE, USE_NGL_STYLE_INTERACTIONS } from '../config/viewer';
 import { getAbsoluteMapContour, readCcp4MapMetadata, transformCcp4MapMesh } from './moorhenMapUtils';
 import { DENSITY_MAPS, NGL_VIEW_DEFAULT_VALUES } from '../components/nglView/constants';
 import { getSceneRadius, getSceneRanges } from './moorhenSceneSettings';
 import {
   MoorhenMap,
   MoorhenMolecule,
-  MoorhenMoleculeRepresentation,
-  MoorhenReduxStore,
+  MoleculeRepresentation as MoorhenMoleculeRepresentation,
   addMap,
   addMolecule,
   addVector,
@@ -22,6 +24,7 @@ import {
   setClipEnd,
   setClipStart,
   setContourLevel,
+  setDefaultBondSmoothness,
   setDiffuse,
   setFogEnd,
   setFogStart,
@@ -34,37 +37,106 @@ import {
   setOrigin,
   setPositiveMapColours,
   setQuat,
-  setResetClippingFogging,
+  setAutoClip,
+  setAutoFog,
   setSpecular,
   setSpecularPower,
   setWidth,
+  setUseWebGPU,
   setZoom,
   setZoomWheelSensitivityFactor,
   showMap,
   showMolecule
-} from 'moorhen';
+} from 'moorhen/react-lib';
 import {
   createMoorhenVector,
   createSpherePdb,
   getMoorhenRepresentationStyle,
   getMoorhenRepresentationTemplate,
   getMoorhenLigandFocus,
+  transformReviewLigandAtom,
   interpolateMoorhenQuaternion,
   nglSelectionToMoorhenCid,
   normaliseMoorhenColour,
   normaliseMoorhenOrientation
 } from './moorhenAdapterUtils';
 
+// 1.2.0-beta.0 calls this factory before publishing a batch, with no per-file
+// styling hook. Limit the integration to the ready instance and the exact
+// pending filenames. Other calls, including native menu uploads, pass through.
+const preparingBatches = new Map();
+let nativeCreate;
+const configureBatchFactory = adapter => {
+  if (!preparingBatches.size) {
+    nativeCreate = MoorhenMoleculeRepresentation.create;
+    MoorhenMoleculeRepresentation.create = function(params) {
+      const prepare = preparingBatches.get(params.molecule.moorhenInstance)?.get(params.molecule.name);
+      return prepare ? prepare(params.molecule) : nativeCreate.call(this, params);
+    };
+  }
+  preparingBatches.set(adapter.instance, adapter.batchPreparations);
+};
+const releaseBatchFactory = adapter => {
+  if (adapter.batchPreparations.size) return;
+  preparingBatches.delete(adapter.instance);
+  if (!preparingBatches.size && nativeCreate) {
+    MoorhenMoleculeRepresentation.create = nativeCreate;
+    nativeCreate = null;
+  }
+};
+
+// The beta's static reader allocates its map internally. Its uniqueId is assigned
+// before initialise(), the first point where we can set an application palette
+// and take responsibility for cleanup if the native suggestions fail.
+const pendingMapInitialisers = new Map();
+let nativeMapInitialise;
+const readCcp4Map = async (data, name, isDifference, instance, colour) => {
+  if (data.byteLength < 1024) throw new Error(`Incomplete CCP4 header for ${name}`);
+  const id = createUuid();
+  if (!pendingMapInitialisers.size) {
+    nativeMapInitialise = MoorhenMap.prototype.initialise;
+    MoorhenMap.prototype.initialise = function(...args) {
+      pendingMapInitialisers.get(this.uniqueId)?.(this);
+      return nativeMapInitialise.apply(this, args);
+    };
+  }
+  let allocated;
+  pendingMapInitialisers.set(id, map => {
+    allocated = map;
+    if (colour != null && !isDifference) {
+      // At 12 preceding maps the beta's automatic palette generates an invalid hue of 360.
+      const { r, g, b } = normaliseMoorhenColour(colour).rgb;
+      map.setDefaultColour = async () => {
+        map.defaultMapColour = { r: r / 255, g: g / 255, b: b / 255 };
+      };
+    }
+  });
+  try {
+    return await MoorhenMap.loadToCootFromMapData(data, name, isDifference, instance, id);
+  } catch (error) {
+    if (allocated) await Promise.allSettled([allocated.delete()]);
+    throw error;
+  } finally {
+    pendingMapInitialisers.delete(id);
+    if (!pendingMapInitialisers.size) MoorhenMap.prototype.initialise = nativeMapInitialise;
+  }
+};
+
 const STRUCTURE_OBJECT_TYPES = new Set(['PROTEIN', 'SURFACE']);
 const VECTOR_OBJECT_TYPES = new Set(['ARROW', 'CYLINDER']);
 const LIGAND_FOCUS_ZOOM_SCALE = 1.8;
+const LIGAND_BATCH_WAIT_MS = 120;
+const LIGAND_PUBLICATION_GROUP_SIZE = 20;
 const MOORHEN_FULL_MOLECULE_ZOOM_DIVISOR = 40;
 const MOORHEN_SELECTION_ZOOM = 0.4;
 const ZOOM_WHEEL_SENSITIVITY = 8;
 
 const isFileLike = source => source && typeof source === 'object' && typeof source.name === 'string';
 const isMolfileData = source =>
-  typeof source === 'string' && /(?:V2000|V3000)/.test(source) && /(?:^|\r?\n)M {2}END[ \t]*(?:\r?\n|$)/.test(source);
+  typeof source === 'string' &&
+  /(?:^|\r?\n)M {2}END[ \t]*(?:\r?\n|$)/.test(source) &&
+  // Some legacy V2000 writers leave the version field of the counts line blank.
+  (/V(?:2000|3000)/.test(source) || /^\s*\d{1,3}\s*\d{1,3}/.test(source.split(/\r?\n/, 4)[3] || ''));
 const isUrl = source =>
   typeof source === 'string' &&
   !source.includes('\n') &&
@@ -152,7 +224,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   constructor({
     commandCentre,
     glRef,
-    store = MoorhenReduxStore,
+    instance,
+    store = instance?.store,
     monomerLibraryPath = './monomers',
     containerElement = null
   } = {}) {
@@ -162,6 +235,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       throw new TypeError('MoorhenViewerAdapter requires commandCentre, glRef and store');
     }
 
+    this.instance = instance;
     this.commandCentre = commandCentre;
     this.glRef = glRef;
     this.store = store;
@@ -169,6 +243,10 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     this.containerElement = containerElement;
     this.objectsByName = new Map();
     this.objectOperations = new Map();
+    this.batchQueue = [];
+    this.batchTimer = null;
+    this.batchInFlight = false;
+    this.batchPreparations = new Map();
     this.objectRemovals = new WeakMap();
     this.mapRendering = new WeakMap();
     this.contactInputs = new WeakMap();
@@ -186,18 +264,33 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     this.focusRequestSequence = 0;
     this.destroyed = false;
     this.orientationAnimation = null;
-    this.nativeCameraSequence = 0;
     this.sceneParameters = null;
     this.sceneBounds = new WeakMap();
     this.moleculeRendering = new WeakMap();
-    this.installCameraAnimationGuard();
     this.runtime = { commandCentre, glRef, store, containerElement, viewerAdapter: this };
+    // Fragalysis owns WebGL buffers, fractional-origin Coot contours and the
+    // snapshot canvas. The beta's optional WebGPU overlay bypasses all three.
+    const scene = store.getState().sceneSettings;
+    if (scene?.useWebGPU) store.dispatch(setUseWebGPU(false));
+    // 1.2 made Nice (2) the factory default. Start at the previous Coarse (1)
+    // quality and continue to honour subsequent native preference edits.
+    if (scene?.defaultBondSmoothness === 2) store.dispatch(setDefaultBondSmoothness(1));
     this.setParameters({ backgroundColor: NGL_VIEW_DEFAULT_VALUES.backgroundColor });
     this.store.dispatch(setDiffuse([1, 1, 1, 1]));
     this.store.dispatch(setSpecular([0, 0, 0, 1]));
     this.store.dispatch(setAmbient([0.2, 0.2, 0.2, 1]));
     this.store.dispatch(setSpecularPower(1));
     this.store.dispatch(setZoomWheelSensitivityFactor(ZOOM_WHEEL_SENSITIVITY));
+    // The beta provider closes its worker synchronously on unmount. A queued
+    // deletion or card calculation still owns that worker until disposal ends.
+    if (instance?.cleanup) {
+      const cleanup = instance.cleanup.bind(instance);
+      let closing;
+      instance.cleanup = () => {
+        if (!closing) closing = this.destroy().finally(cleanup);
+        return closing;
+      };
+    }
   }
 
   getNativeViewer() {
@@ -311,12 +404,13 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     }
 
     if (objectType === 'HIT_PROTEIN' || objectType === 'ARTEFACTS') {
-      const linewidth = objectType === 'ARTEFACTS' ? 1.2 : 2.4;
+      const linewidth = objectType === 'ARTEFACTS' ? 1.2 : 1.3;
       const source = objectType === 'ARTEFACTS' ? target.artefacts_url : target.prot_url;
       const molecule = await this.loadMolecule(source, {
         name: options.object_name || target.name,
         fromString: true,
         stripLigand: true,
+        defaultLinewidth: objectType === 'HIT_PROTEIN' ? linewidth : undefined,
         fetchOptions: options.fetchOptions,
         representation: 'line',
         representations: options.representations || [
@@ -346,15 +440,23 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
           }
         }
       ];
-      const molecule = await this.loadMolecule(target.sdf_info, {
+      const ligandOptions = {
         name: options.object_name || target.name,
         fromString: true,
         representation: 'licorice',
-        representations: options.representations || defaultRepresentations,
+        representations: options.representations?.length ? options.representations : defaultRepresentations,
         color: target.colour,
         center: options.center === true,
         centerZoomScale: LIGAND_FOCUS_ZOOM_SCALE
-      });
+      };
+      const molecule =
+        options.bulkLigand && !ligandOptions.center
+          ? await this.runObjectOperation(ligandOptions.name, async () => {
+              const previous = this.getObject(ligandOptions.name);
+              if (previous) await this.removeObjectNow(previous);
+              return this.enqueueBatchLigand(target.sdf_info, ligandOptions);
+            })
+          : await this.loadMolecule(target.sdf_info, ligandOptions);
       return this.getRepresentations(molecule);
     }
 
@@ -394,12 +496,18 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
           : null
       ].filter(Boolean);
       const mapResults = await Promise.allSettled(
-        mapRequests.map(request => this.loadMap(request.source, { ...request, ext: 'map', reuseDensityContour: true }))
+        mapRequests.map(request =>
+          this.loadMap(request.source, {
+            ...request, ext: 'map', reuseDensityContour: true, fetchOptions: options.fetchOptions
+          })
+        )
       );
       const failedMap = mapResults.find(result => result.status === 'rejected');
       if (failedMap) {
         await Promise.all(
-          mapResults.filter(result => result.status === 'fulfilled').map(result => this.removeObject(result.value))
+          mapResults
+            .filter(result => result.status === 'fulfilled')
+            .map(result => this.removeObject(result.value))
         );
         throw failedMap.reason;
       }
@@ -493,37 +601,158 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     return stripPdbLigandRecords(pdbData);
   }
 
-  async createNativeMolecule(source, name, options = {}) {
-    const molecule = new MoorhenMolecule(this.commandCentre, this.glRef, this.store, this.monomerLibraryPath);
-    this.configureMoleculeRendering(molecule);
-    const sceneSettings = this.store.getState().sceneSettings || {};
+  calculateReviewContacts(input) {
+    this.assertActive();
+    return this.runObjectOperation(Symbol('review contacts'), () =>
+      calculateMoorhenReviewContacts(this.instance, input)
+    );
+  }
 
-    if (sceneSettings.backgroundColor && typeof molecule.setBackgroundColour === 'function') {
-      molecule.setBackgroundColour(sceneSettings.backgroundColor);
-    }
-    if (sceneSettings.defaultBondSmoothness != null && molecule.defaultBondOptions) {
-      molecule.defaultBondOptions.smoothness = sceneSettings.defaultBondSmoothness;
-    }
+  enqueueBatchLigand(sdf, options) {
+    this.assertActive();
+    return new Promise((resolve, reject) => {
+      this.batchQueue.push({ sdf, options, resolve, reject });
+      this.scheduleLigandBatch();
+    });
+  }
 
-    if (isUrl(source) && options.fromString !== true) {
-      await molecule.loadToCootFromURL(source, name, options.fetchOptions);
-    } else if (isFileLike(source) && typeof molecule.loadToCootFromFile === 'function') {
-      await molecule.loadToCootFromFile(source);
-    } else {
-      const data = source && typeof source.text === 'function' ? await source.text() : source;
-      if (isMolfileData(data) && typeof molecule.loadToCootFromFile === 'function') {
-        const molfileName = `${name.replace(/\.(?:mol|sdf)$/i, '')}.mol`;
-        await molecule.loadToCootFromFile(new File([data], molfileName, { type: 'chemical/x-mdl-molfile' }));
-        this.contactInputs.set(molecule, { sdf: data });
-      } else {
-        await molecule.loadToCootFromString(data, name);
+  scheduleLigandBatch() {
+    if (this.batchInFlight || !this.batchQueue.length) return;
+    if (this.batchQueue.length >= MOORHEN_LIGAND_BATCH_SIZE) {
+      this.flushLigandBatch();
+    } else if (this.batchTimer === null) {
+      // A small selection or slow download must also make progress. Start the
+      // timer on the first ready file, without restarting it for later arrivals.
+      this.batchTimer = setTimeout(() => this.flushLigandBatch(), LIGAND_BATCH_WAIT_MS);
+    }
+  }
+
+  async flushLigandBatch() {
+    clearTimeout(this.batchTimer);
+    this.batchTimer = null;
+    this.batchInFlight = true;
+    try {
+      await this.loadLigandBatch(this.batchQueue.splice(0, MOORHEN_LIGAND_BATCH_SIZE));
+    } finally {
+      this.batchInFlight = false;
+      this.scheduleLigandBatch();
+    }
+  }
+
+  async loadLigandBatch(entries) {
+    const prepared = [];
+    const requests = new Map();
+    try {
+      this.assertActive();
+      const response = await this.instance.commandCentre.cootCommandList(
+        entries.map(({ sdf }) => ({
+          command: 'mol_text_to_pdb',
+          commandArgs: [sdf, 'UNL', 10, 100, true, false],
+          returnType: 'str_str_pair'
+        })),
+        false,
+        true
+      );
+      entries.forEach((entry, index) => {
+        const result = response.data.resultList[index]?.result;
+        const pair = result?.result;
+        if (result?.status !== 'Completed' || !pair?.first || !pair.second) {
+          entry.reject(new Error(`Unable to convert ligand ${entry.options.name}`));
+          return;
+        }
+        const fileName = `fragalysis-${createUuid()}.pdb`;
+        const { name } = entry.options;
+        requests.set(fileName, entry);
+        prepared.push({ file: new File([pair.first], fileName), metadata: { observation: name } });
+        // Configure the batch's first mesh with the same per-molecule UNL
+        // dictionary and appearance as an individual load. A global UNL
+        // dictionary would assign one ligand's bonds to its neighbours.
+        this.batchPreparations.set(fileName.slice(0, -4), async molecule => {
+          entry.molecule = molecule;
+          molecule.name = name;
+          await molecule.addDict(pair.second);
+          this.configureMoleculeRendering(molecule);
+          this.contactInputs.set(molecule, { sdf: entry.sdf });
+          entry.handles = await this.initialiseMoleculeRepresentations(molecule, entry.options);
+          return entry.handles[0].nativeRepresentation;
+        });
+      });
+      if (!prepared.length) return;
+      configureBatchFactory(this);
+      const { loaded, failed } = await this.instance.files.batchLoadLigands(
+        prepared,
+        { centre: false },
+        'Fragalysis'
+      );
+      for (const [index, result] of loaded.entries()) {
+        if (index > 0 && index % LIGAND_PUBLICATION_GROUP_SIZE === 0) {
+          // Each resolution wakes application store subscribers. Give React a
+          // browser task between groups while retaining per-object ownership.
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        const entry = requests.get(result.fileName);
+        const molecule = this.instance.getMolecule(result.uniqueID);
+        if (!entry?.handles || !molecule) {
+          if (molecule) await this.disposeObject(molecule);
+          continue;
+        }
+        const { name, centerZoomScale } = entry.options;
+        this.centerZoomScaleByObject.set(molecule, centerZoomScale);
+        this.registerObject(molecule, name, entry.handles);
+        entry.resolve(molecule);
+        requests.delete(result.fileName);
       }
+      for (const { fileName, error } of failed) {
+        requests.get(fileName)?.reject(new Error(error));
+        requests.delete(fileName);
+      }
+      requests.forEach(entry => entry.reject(new Error(`Missing batch result for ${entry.options.name}`)));
+    } catch (error) {
+      // The public API can throw after publishing its molecules (for example,
+      // a file-loaded listener). The batch handles its own unpublished failures.
+      await Promise.allSettled(
+        [...requests.values()].map(async entry => {
+          const molecule = entry.molecule;
+          if (molecule && this.instance.getMolecule(molecule.uniqueId) === molecule)
+            await this.removeObjectNow(molecule);
+        })
+      );
+      entries.forEach(entry => entry.reject(error));
+    } finally {
+      prepared.forEach(({ file }) => this.batchPreparations.delete(file.name.slice(0, -4)));
+      releaseBatchFactory(this);
     }
+  }
 
-    if (molecule.molNo == null || molecule.molNo === -1) {
-      throw new Error(`Moorhen failed to load molecule ${name}`);
+  async createNativeMolecule(source, name, options = {}) {
+    const molecule = new MoorhenMolecule(this.instance);
+    this.configureMoleculeRendering(molecule);
+    try {
+      if (isUrl(source) && options.fromString !== true) {
+        await molecule.loadToCootFromURL(source, name, options.fetchOptions);
+      } else if (isFileLike(source) && typeof molecule.loadToCootFromFile === 'function') {
+        await molecule.loadToCootFromFile(source);
+      } else {
+        const data = source && typeof source.text === 'function' ? await source.text() : source;
+        if (isMolfileData(data) && typeof molecule.loadToCootFromFile === 'function') {
+          const molfileName = `${name.replace(/\.(?:mol|sdf)$/i, '')}.mol`;
+          await molecule.loadToCootFromFile(new File([data], molfileName, { type: 'chemical/x-mdl-molfile' }));
+          this.contactInputs.set(molecule, { sdf: data });
+        } else {
+          await molecule.loadToCootFromString(data, name);
+        }
+      }
+
+      if (molecule.molNo == null || molecule.molNo === -1) {
+        throw new Error(`Moorhen failed to load molecule ${name}`);
+      }
+      return molecule;
+    } catch (error) {
+      // Gemmi may own a structure even when Coot rejects the coordinates.
+      if (Number.isInteger(molecule.molNo) && molecule.molNo >= 0) await molecule.delete(false, false);
+      else molecule.forget?.();
+      throw error;
     }
-    return molecule;
   }
 
   initialiseMoleculeRepresentation(component, handle) {
@@ -533,7 +762,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       const cid = handle.type === 'contact' ? '/*/*/*/*' : nglSelectionToMoorhenCid(handle.params.sele);
       // addRepresentation() draws immediately with native defaults. Configure
       // an undrawn representation so its first mesh already has our appearance.
-      const representation = new MoorhenMoleculeRepresentation(style, cid, this.commandCentre, this.glRef);
+      const representation = new MoorhenMoleculeRepresentation(style, cid, this.commandCentre.current);
       representation.setParentMolecule(component);
       representation.buffers = [];
       handle.nativeRepresentation = representation;
@@ -586,13 +815,50 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     return this.runObjectOperation(name, () => this.loadMoleculeNow(source, options, name, focusRequestId));
   }
 
+  async initialiseMoleculeRepresentations(molecule, options) {
+    const definitions =
+      options.representations?.length > 0
+        ? options.representations
+        : [
+            getRepresentationDefinition(null, options.representation || 'cartoon', {
+              color: options.color,
+              visible: true
+            })
+          ];
+    const handles = [];
+
+    for (const definition of definitions) {
+      const representation = getRepresentationDefinition(
+        definition,
+        options.representation || 'cartoon',
+        options.color ? { color: options.color } : {}
+      );
+      if (representation.type === 'line' && options.defaultLinewidth != null) {
+        representation.params.linewidth ??= options.defaultLinewidth;
+      }
+      const handle = this.createRepresentationHandle(
+        molecule,
+        null,
+        representation.type,
+        representation.params,
+        representation.lastKnownID
+      );
+      handles.push(handle);
+      this.representationsByObject.set(molecule, handles);
+      await this.initialiseMoleculeRepresentation(molecule, handle);
+    }
+    return handles;
+  }
+
   async loadMoleculeNow(source, options, name, focusRequestId) {
     const existingObject = this.getObject(name);
     if (existingObject) {
       await this.removeObjectNow(existingObject);
     }
 
-    const coordinates = options.stripLigand ? await this.getPdbWithoutLigand(source, options.fetchOptions) : source;
+    const coordinates = options.stripLigand
+      ? await this.getPdbWithoutLigand(source, options.fetchOptions)
+      : source;
     const molecule = await this.createNativeMolecule(coordinates, name, options);
     if (options.contactEnvironment) this.contactInputs.set(molecule, { environment: true });
     this.store.dispatch(addMolecule(molecule));
@@ -603,34 +869,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       this.centerZoomScaleByObject.set(registeredMolecule, centerZoomScale);
     }
     try {
-      const definitions =
-        options.representations?.length > 0
-          ? options.representations
-          : [
-              getRepresentationDefinition(null, options.representation || 'cartoon', {
-                color: options.color,
-                visible: true
-              })
-            ];
-      const handles = [];
-
-      for (const definition of definitions) {
-        const representation = getRepresentationDefinition(
-          definition,
-          options.representation || 'cartoon',
-          options.color ? { color: options.color } : {}
-        );
-        const handle = this.createRepresentationHandle(
-          registeredMolecule,
-          null,
-          representation.type,
-          representation.params,
-          representation.lastKnownID
-        );
-        handles.push(handle);
-        this.representationsByObject.set(registeredMolecule, handles);
-        await this.initialiseMoleculeRepresentation(registeredMolecule, handle);
-      }
+      await this.initialiseMoleculeRepresentations(molecule, options);
 
       if (focusRequestId === this.focusRequestSequence) {
         await this.centerOn(registeredMolecule, options.selection);
@@ -762,13 +1001,13 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     if (existingObject) {
       await this.removeObjectNow(existingObject);
     }
-    const map = new MoorhenMap(this.commandCentre, this.glRef, this.store);
+    let map;
     const ext = (options.ext || '').toLowerCase();
     const isMtz = ext === 'mtz' || options.selectedColumns;
     let metadata = null;
 
     if (isMtz && isFileLike(source) && (!options.selectedColumns || options.autoRead === true)) {
-      const maps = await MoorhenMap.autoReadMtz(source, this.commandCentre, this.glRef, this.store);
+      const maps = await MoorhenMap.autoReadMtz(source, this.instance);
       if (!maps.length) {
         throw new Error(`Moorhen failed to auto-read map ${name}`);
       }
@@ -789,7 +1028,9 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
           this.registerObject(loadedMap, mapName, [handle]);
           this.applyMapRepresentationParameters(handle, handle.params);
         }
-        await Promise.all(maps.flatMap(loadedMap => this.getRepresentations(loadedMap).map(handle => handle.ready)));
+        await Promise.all(
+          maps.flatMap(loadedMap => this.getRepresentations(loadedMap).map(handle => handle.ready))
+        );
         return maps[0];
       } catch (error) {
         await Promise.allSettled(maps.map(loadedMap => this.removeObjectNow(loadedMap)));
@@ -821,29 +1062,17 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         [49, 50, 51].forEach(word => header.setFloat32(word * 4, 0, metadata.littleEndian));
       }
       const colour = options.parameters?.colorValue ?? options.parameters?.color;
-      if (colour != null && !options.isDifference) {
-        // Moorhen 0.22.7's automatic palette scans previous maps and throws at hue 360
-        // (12 prior non-difference maps). This map already has an application colour.
-        const { r, g, b } = normaliseMoorhenColour(colour).rgb;
-        map.setDefaultColour = async () => {
-          map.defaultMapColour = { r: r / 255, g: g / 255, b: b / 255 };
-        };
-      }
-      try {
-        await map.loadToCootFromMapData(data, name, options.isDifference === true);
-      } catch (error) {
-        // Suggested settings can fail after Coot allocates the map, before registration.
-        if (map.molNo != null && map.molNo >= 0) await Promise.allSettled([map.delete()]);
-        throw error;
-      }
+      map = await readCcp4Map(data, name, options.isDifference === true, this.instance, colour);
     } else if (isUrl(source)) {
+      map = new MoorhenMap(this.instance);
       await map.loadToCootFromMtzURL(source, name, options.selectedColumns, options.fetchOptions);
     } else if (isFileLike(source)) {
-      await map.loadToCootFromMtzFile(source, options.selectedColumns);
+      map = await MoorhenMap.loadToCootFromMtzFile(source, options.selectedColumns, this.instance);
     } else {
-      const sourceData = source && typeof source.arrayBuffer === 'function' ? await source.arrayBuffer() : source;
+      const sourceData =
+        source && typeof source.arrayBuffer === 'function' ? await source.arrayBuffer() : source;
       const data = sourceData instanceof ArrayBuffer ? new Uint8Array(sourceData) : sourceData;
-      await map.loadToCootFromMtzData(data, name, options.selectedColumns);
+      map = await MoorhenMap.loadToCootFromMtzData(data, name, options.selectedColumns, this.instance);
     }
 
     if (map.molNo == null || map.molNo === -1) {
@@ -854,7 +1083,13 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     this.store.dispatch(addMap(map));
     this.store.dispatch(showMap(map));
     this.store.dispatch(setActiveMap(map));
-    const handle = this.createRepresentationHandle(map, null, 'surface', options.parameters || {}, options.lastKnownID);
+    const handle = this.createRepresentationHandle(
+      map,
+      null,
+      'surface',
+      options.parameters || {},
+      options.lastKnownID
+    );
     const registeredMap = this.registerObject(map, name, [handle]);
     try {
       this.applyMapRepresentationParameters(handle, handle.params);
@@ -1078,14 +1313,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       // Detach the rules before adding ours so other representations keep theirs.
       nativeRepresentation.colourRules = [];
       nativeRepresentation.setUseDefaultColourRules?.(false);
-      nativeRepresentation.addColourRule(
-        'chain',
-        cid,
-        colour.hex,
-        [cid, colour.hex],
-        false,
-        parameters.colorScheme !== 'element'
-      );
+      nativeRepresentation.addColourRule('chain', cid, colour.hex, false, parameters.colorScheme !== 'element');
     }
 
     const width = Number(parameters.radiusSize ?? parameters.radius ?? parameters.bondRadius);
@@ -1203,7 +1431,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     this.store.dispatch(visible ? showMap(map) : hideMap(map));
     handle.visible = visible;
     if (visible) {
-      const origin = this.store.getState().glRef.origin || [0, 0, 0];
+      const origin = this.store.getState().sceneSettings.origin || [0, 0, 0];
       const style = (parameters.contour ?? parameters.wireframe) === false ? 'solid' : 'lines';
       handle.ready = map.doCootContour(...origin.map(value => -value), radius, contourLevel, style);
     }
@@ -1267,6 +1495,11 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
 
   setRepresentation(component, representation, parameters = {}) {
     return this.createRepresentation(component, representation, parameters);
+  }
+
+  async setNamedObjectVisibility(name, visible) {
+    this.assertActive();
+    return this.runObjectOperation(name, () => super.setNamedObjectVisibility(name, visible));
   }
 
   async setVisibility(renderable, visible) {
@@ -1446,6 +1679,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   async centerOn(component, selection) {
+    this.reviewFocus?.abort();
     if (component?.type === 'map') {
       await component.centreOnMap();
       return;
@@ -1463,6 +1697,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   async centerOnObjects(components = []) {
+    this.reviewFocus?.abort();
     const molecules = [...new Set(components.filter(component => component?.type === 'molecule'))];
     if (!molecules.length) return false;
     if (molecules.length === 1) {
@@ -1478,7 +1713,22 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     return true;
   }
 
+  centerReviewLigands(ligands) {
+    const current = this.getRenderedOrientation();
+    const groups = ligands.map(({ name, sdf }) => {
+      const component = this.getObject(name);
+      if (component?.type !== 'molecule') throw new Error(`Missing displayed ligand ${name}.`);
+      return readReviewLigandAtoms(sdf).map(atom =>
+        transformReviewLigandAtom(atom, component.displayObjectsTransformation, current.origin)
+      );
+    });
+    const canvas = this.getRendererElement();
+    const focus = getReviewLigandFocus(groups, current.quat4, canvas?.width / canvas?.height);
+    this.setOrientation(focus);
+  }
+
   setOrientation(orientation) {
+    this.reviewFocus?.abort();
     this.orientationAnimation?.finish('cancelled');
     const { origin, quat4, zoom } = normaliseMoorhenOrientation(orientation);
 
@@ -1488,33 +1738,14 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   getOrientation() {
-    const glState = this.store.getState().glRef;
+    const { glRef: glState, sceneSettings } = this.store.getState();
     const movingRenderer = this.orientationAnimation && this.glRef.current;
     const orientation = {
-      origin: Array.from(movingRenderer?.origin || glState.origin || [0, 0, 0]),
+      origin: Array.from(movingRenderer?.origin || sceneSettings.origin || [0, 0, 0]),
       quat4: Array.from(movingRenderer?.myQuat || glState.quat || [0, 0, 0, -1]),
-      zoom: movingRenderer?.zoom ?? glState.zoom
+      zoom: movingRenderer?.zoom ?? sceneSettings.zoom
     };
     return { ...orientation, elements: [...orientation.quat4, ...orientation.origin, orientation.zoom] };
-  }
-
-  installCameraAnimationGuard() {
-    const renderer = this.glRef.current;
-    if (!renderer?.setOriginOrientationAndZoomAnimated || this.cameraAnimationGuard?.renderer === renderer) return;
-    const animate = renderer.setOriginOrientationAndZoomAnimated;
-    const frame = renderer.setOriginOrientationAndZoomFrame;
-    // Moorhen does not retain a cancellable RAF id. Capture a generation in
-    // each native run, so its already scheduled callbacks can become no-ops.
-    renderer.setOriginOrientationAndZoomAnimated = (...args) => {
-      if (this.destroyed || this.orientationAnimation || renderer.animating) return;
-      const sequence = ++this.nativeCameraSequence;
-      renderer.setOriginOrientationAndZoomFrame = (...frameArgs) => {
-        if (this.destroyed || sequence !== this.nativeCameraSequence) return;
-        return frame.apply(renderer, frameArgs);
-      };
-      return animate.apply(renderer, args);
-    };
-    this.cameraAnimationGuard = { renderer, animate, frame };
   }
 
   getRenderedOrientation() {
@@ -1528,10 +1759,10 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   animateOrientation(orientation, duration = 400, { signal } = {}) {
+    this.reviewFocus?.abort();
     this.orientationAnimation?.finish('cancelled');
     if (this.destroyed) return Promise.resolve({ status: 'destroyed' });
     if (signal?.aborted) return Promise.resolve({ status: 'cancelled' });
-    this.installCameraAnimationGuard();
     const renderer = this.glRef.current;
     const start = this.getRenderedOrientation();
     const normalized = normaliseMoorhenOrientation(orientation);
@@ -1547,7 +1778,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       start.quat4.every((value, index) => Math.abs(value - finalQuaternion[index]) < 1e-6) &&
       Math.abs(start.zoom - destination.zoom) < 1e-6;
     const animationDuration = unchanged ? 0 : duration;
-    ++this.nativeCameraSequence;
+    const driver = renderer.cameraController?.acquire('session');
     renderer.animating = true;
     const canvas = this.getRendererElement();
 
@@ -1562,7 +1793,9 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         finished = true;
         cancelAnimationFrame(frameId);
         signal?.removeEventListener('abort', abort);
-        ['pointerdown', 'wheel', 'keydown'].forEach(event => canvas?.removeEventListener(event, interrupt, true));
+        ['pointerdown', 'wheel', 'keydown'].forEach(event =>
+          canvas?.removeEventListener(event, interrupt, true)
+        );
         try {
           if (status !== 'destroyed') {
             const actual = this.getRenderedOrientation();
@@ -1574,6 +1807,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
           }
           // Keep the native animator blocked until all three store values
           // match the displayed camera, even with synchronous subscribers.
+          driver?.release();
           this.orientationAnimation = null;
           renderer.animating = false;
           if (status !== 'destroyed') {
@@ -1589,6 +1823,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
           if (error) reject(error);
           else resolve({ status });
         } catch (finishError) {
+          driver?.release();
           this.orientationAnimation = null;
           renderer.animating = false;
           reject(error || finishError);
@@ -1600,9 +1835,11 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
           if (startTime == null) startTime = timestamp;
           const progress = animationDuration > 0 ? Math.min(1, (timestamp - startTime) / animationDuration) : 1;
           const eased = progress * progress * (3 - 2 * progress);
-          renderer.origin = start.origin.map((value, index) => value + (destination.origin[index] - value) * eased);
-          renderer.myQuat = new Float32Array(interpolateMoorhenQuaternion(start.quat4, destination.quat4, eased));
-          renderer.zoom = start.zoom + (destination.zoom - start.zoom) * eased;
+          const origin = start.origin.map((value, index) => value + (destination.origin[index] - value) * eased);
+          const quat = interpolateMoorhenQuaternion(start.quat4, destination.quat4, eased);
+          const zoom = start.zoom + (destination.zoom - start.zoom) * eased;
+          if (driver) driver.set({ origin, quat, zoom });
+          else Object.assign(renderer, { origin, myQuat: new Float32Array(quat), zoom });
           renderer.drawScene();
           if (progress === 1) finish('completed');
           else frameId = requestAnimationFrame(frame);
@@ -1621,19 +1858,33 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   // store camera updates asynchronously, after the load promises have resolved.
   prepareInitialView() {
     const renderer = this.glRef.current;
-    if (this.destroyed || !renderer || renderer.animating || this.objectOperations.size > 0 || this.getTaskCount() > 0) {
+    if (
+      this.destroyed ||
+      !renderer ||
+      renderer.animating ||
+      this.objectOperations.size > 0 ||
+      this.getTaskCount() > 0
+    ) {
       return false;
     }
 
+    this.installSceneSettingsGuard();
+    if (!this.backgroundColour.every((value, index) => value === renderer.background_colour?.[index])) {
+      renderer.drawScene?.();
+    }
     const { origin, quat4, zoom } = this.getOrientation();
     const matches = (actual, expected) =>
-      actual?.length === expected.length && expected.every((value, index) => Math.abs(actual[index] - value) < 1e-5);
-    if (matches(renderer.origin, origin) && matches(renderer.myQuat, quat4) && Math.abs(renderer.zoom - zoom) < 1e-5) {
+      actual?.length === expected.length &&
+      expected.every((value, index) => Math.abs(actual[index] - value) < 1e-5);
+    if (
+      matches(renderer.origin, origin) &&
+      matches(renderer.myQuat, quat4) &&
+      Math.abs(renderer.zoom - zoom) < 1e-5
+    ) {
       return true;
     }
 
-    // A new camera request can arrive during an earlier native animation, which
-    // Moorhen ignores while animating. Apply the latest destination before reveal.
+    // Reconcile a pending store update before the initial scene is revealed.
     renderer.setZoom(zoom, false);
     renderer.setOrigin(origin, false, false);
     renderer.setQuat(quat4);
@@ -1646,6 +1897,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
       const color = [rgb.r / 255, rgb.g / 255, rgb.b / 255, 1];
       // The store preference switches the page theme and redraws molecules.
       // The native setBackground also rebuilds label and measurement buffers.
+      this.backgroundColour = color;
+      this.installSceneSettingsGuard();
       const renderer = this.glRef.current;
       if (renderer && !color.every((value, index) => value === renderer.background_colour?.[index])) {
         renderer.background_colour = color;
@@ -1666,7 +1919,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     });
     if (rangesChanged) {
       this.installSceneSettingsGuard();
-      this.store.dispatch(setResetClippingFogging(false));
+      this.store.dispatch(setAutoClip(false));
+      this.store.dispatch(setAutoFog(false));
       this.applySceneRanges(true);
       this.glRef.current?.drawScene?.();
     }
@@ -1676,35 +1930,69 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   installSceneSettingsGuard() {
     const renderer = this.glRef.current;
     if (!renderer?.drawScene || this.sceneSettingsGuard?.renderer === renderer) return;
+    this.removeSceneSettingsGuard();
     const drawScene = renderer.drawScene;
+    const echoViewToStore = renderer.echoViewToStore;
+    if (echoViewToStore) {
+      // In 1.2 beta, clip/fog writes also echo the camera. During a focus move
+      // that would replace the requested destination with an intermediate frame.
+      renderer.echoViewToStore = () => {
+        if (!this.applyingSceneRanges) echoViewToStore.call(renderer);
+      };
+    }
     // Native zoom animations set their own slab between frames even when
     // resetClippingFogging is off. Recompute before drawing a changed view.
     // Leave native manual range edits alone until the view/settings change.
     renderer.drawScene = (...args) => {
-      if (!this.destroyed) this.applySceneRanges();
+      if (!this.destroyed) {
+        // Moorhen replays its own (typically white) scene preference after
+        // startup. The Preview background belongs to Fragalysis on every frame.
+        renderer.background_colour = this.backgroundColour;
+        this.applySceneRanges();
+      }
       return drawScene.apply(renderer, args);
     };
     const zoomChanged = () => {
       if (!this.destroyed) this.applySceneRanges(true);
     };
     document.addEventListener('zoomChanged', zoomChanged);
-    this.sceneSettingsGuard = { renderer, drawScene, zoomChanged };
+    this.sceneSettingsGuard = { renderer, drawScene, echoViewToStore, zoomChanged };
+  }
+
+  removeSceneSettingsGuard() {
+    if (this.sceneSettingsGuard) {
+      const { renderer, drawScene, echoViewToStore, zoomChanged } = this.sceneSettingsGuard;
+      renderer.drawScene = drawScene;
+      if (echoViewToStore) renderer.echoViewToStore = echoViewToStore;
+      document.removeEventListener('zoomChanged', zoomChanged);
+      this.sceneSettingsGuard = null;
+    }
   }
 
   applySceneRanges(publish = false) {
     const renderer = this.glRef.current;
     if (!renderer || !this.sceneParameters) return;
-    const glState = this.store.getState().glRef;
+    const { glRef: glState, sceneSettings } = this.store.getState();
     const radius = getSceneRadius(glState.displayBuffers, this.sceneBounds);
-    const zoom = renderer.zoom ?? glState.zoom;
-    const ranges = getSceneRanges(this.sceneParameters, radius, zoom, renderer.fogClipOffset ?? glState.fogClipOffset);
+    const zoom = renderer.zoom ?? sceneSettings.zoom;
+    const ranges = getSceneRanges(
+      this.sceneParameters,
+      radius,
+      zoom,
+      renderer.fogClipOffset ?? sceneSettings.fogClipOffset
+    );
     const changed =
       zoom !== this.sceneZoom ||
       !this.sceneRanges ||
       Object.keys(ranges).some(key => ranges[key] !== this.sceneRanges[key]);
     if (changed || publish) {
-      renderer.set_clip_range?.(-ranges.clipStart, ranges.clipEnd);
-      renderer.set_fog_range?.(ranges.fogStart, ranges.fogEnd);
+      this.applyingSceneRanges = true;
+      try {
+        renderer.set_clip_range?.(-ranges.clipStart, ranges.clipEnd);
+        renderer.set_fog_range?.(ranges.fogStart, ranges.fogEnd);
+      } finally {
+        this.applyingSceneRanges = false;
+      }
       this.sceneRanges = ranges;
       this.sceneZoom = zoom;
     }
@@ -1715,7 +2003,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         ['fogStart', setFogStart],
         ['fogEnd', setFogEnd]
       ].forEach(([key, action]) => {
-        if (glState[key] !== ranges[key]) this.store.dispatch(action(ranges[key]));
+        if (sceneSettings[key] !== ranges[key]) this.store.dispatch(action(ranges[key]));
       });
     }
   }
@@ -1728,6 +2016,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     // its last usable size until it is attached to a visible panel again.
     if (!(width > 0 && height > 0) || !this.glRef.current?.resize) return;
 
+    // The beta can attach the real GL component after the adapter is registered.
+    this.installSceneSettingsGuard();
     // The native host and 2D overlays read these dimensions from its own store.
     // Resizing only WebGL lets a later native render restore stale dimensions.
     const scene = this.store.getState().sceneSettings;
@@ -1855,6 +2145,17 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
   }
 
   configureMoleculeRendering(molecule) {
+    // 0.22.7 used cylindrical sticks. 1.2's molecule defaults put spheres
+    // twice the bond radius on every atom. Saved and LHS ligand styles can
+    // still override these base options before their first mesh is built.
+    if (molecule.defaultBondOptions) {
+      molecule.defaultBondOptions = {
+        ...molecule.defaultBondOptions,
+        atomRadiusBondRatio: 1,
+        smoothness: this.store.getState().sceneSettings?.defaultBondSmoothness ?? 1
+      };
+    }
+    molecule.setBackgroundColour?.(this.backgroundColour);
     if (typeof molecule.redrawRepresentation !== 'function' || this.moleculeRendering.has(molecule)) return;
     const redraw = molecule.redrawRepresentation.bind(molecule);
     const rendering = { pending: Promise.resolve(), disposing: false };
@@ -1922,23 +2223,19 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     return image;
   }
 
-  async destroy() {
-    if (this.destroyed) return;
+  destroy() {
+    if (!this.disposal) this.disposal = this.disposeRuntime();
+    return this.disposal;
+  }
+
+  async disposeRuntime() {
+    this.reviewFocus?.abort();
     this.destroyed = true;
-    if (this.sceneSettingsGuard) {
-      const { renderer, drawScene, zoomChanged } = this.sceneSettingsGuard;
-      renderer.drawScene = drawScene;
-      document.removeEventListener('zoomChanged', zoomChanged);
-      this.sceneSettingsGuard = null;
-    }
+    clearTimeout(this.batchTimer);
+    this.batchTimer = null;
+    for (const entry of this.batchQueue.splice(0)) entry.reject(new Error('MoorhenViewerAdapter has been destroyed'));
+    this.removeSceneSettingsGuard();
     this.orientationAnimation?.finish('destroyed');
-    ++this.nativeCameraSequence;
-    if (this.cameraAnimationGuard) {
-      const { renderer, animate, frame } = this.cameraAnimationGuard;
-      renderer.setOriginOrientationAndZoomAnimated = animate;
-      renderer.setOriginOrientationAndZoomFrame = frame;
-      this.cameraAnimationGuard = null;
-    }
     await this.interactionStyleChange.catch(() => undefined);
     await this.removeAll();
     this.contactWorker.dispose();

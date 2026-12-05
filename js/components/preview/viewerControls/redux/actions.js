@@ -5,5 +5,3 @@ export const turnSide = (side, open, skipTracking = false) => ({
   payload: { side, open },
   skipTracking
 });
-
-export const resetViewerControlsState = () => ({ type: constants.RESET_VIEWER_CONTROLS_STATE });

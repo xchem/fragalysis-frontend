@@ -9,6 +9,9 @@ import { initializeMoorhenCcp4Module } from '../moorhenProof/moorhenCcp4';
 import MoorhenView from './MoorhenView';
 import nglReducers from '../../reducers/ngl/nglReducers';
 import { setNglViewParams } from '../../reducers/ngl/actions';
+import { ReviewWorkspace } from '../preview/review/ReviewWorkspace';
+import { ReviewButton } from '../preview/review/ReviewButton';
+import { selectionReducers } from '../../reducers/selection/selectionReducers';
 
 jest.mock('../nglView/nglProvider', () => ({ NglContext: require('react').createContext() }));
 jest.mock('../nglView/redux/dispatchActions', () => ({ handleNglViewPick: jest.fn() }));
@@ -32,37 +35,27 @@ jest.mock('../../viewer/MoorhenViewerAdapter', () => ({
     destroy: jest.fn(async () => {})
   }))
 }));
-jest.mock('moorhen', () => {
+jest.mock('moorhen/react-lib', () => {
   const { legacy_createStore } = require('redux');
   const state = { generalStates: { cootInitialized: true, userPreferencesMounted: true } };
-  const reset = () => ({ type: 'MOORHEN_RESET' });
   return {
-    MoorhenReduxStore: legacy_createStore(() => state),
-    emptyMaps: reset,
-    emptyMolecules: reset,
-    emptyVectors: reset,
-    resetBackupSettings: reset,
-    resetGeneralStates: reset,
-    resetHoveringStates: reset,
-    resetMapContourSettings: reset,
-    resetSceneSettings: reset,
-    // Preserve the installed container's relevant DOM, including its stray text.
-    MoorhenContainer: ({ extraNavBarMenus }) => (
-      <div className="baby-gru container-fluid">
-        <div className="dropzone">
-          <div className="row">
-            <div className="col">
-              <div id="moorhen-canvas-background">
-                <figure>
-                  <canvas data-testid="webgl-canvas" />
-                  <canvas style={{ position: 'absolute' }} data-testid="overlay-canvas" />;
-                </figure>
-              </div>
-            </div>
-          </div>
-        </div>
-        {extraNavBarMenus.find(menu => menu.name === 'Preferences')?.JSXElement}
-      </div>
+    createMoorhenStore: () => legacy_createStore(() => state),
+    MoorhenMenuSystem: class {
+      subscribe = callback => { this.changed = callback; return () => { this.changed = null; }; };
+      snapshot = () => this.items;
+      addToExistingSubmenu(items) { this.items = items; this.changed?.(); }
+      deleteItemById() { this.items = undefined; this.changed?.(); }
+    },
+    MoorhenInstanceProvider: ({ menuSystem, children }) => {
+      const items = require('react').useSyncExternalStore(menuSystem.subscribe, menuSystem.snapshot);
+      return <>{children}{items?.[0]?.jsx()}</>;
+    },
+    // The beta positions the WebGL figure and overlay canvases inside the host.
+    MoorhenContainer: () => (
+      <figure style={{ margin: '0px', position: 'absolute' }}>
+        <canvas data-testid="webgl-canvas" />
+        <canvas style={{ position: 'absolute' }} data-testid="overlay-canvas" />
+      </figure>
     )
   };
 });
@@ -117,14 +110,21 @@ describe('embedded Moorhen viewport', () => {
         viewParams: { backgroundColor: 'white', clipNear: 30, clipFar: 80, clipDist: '5', fogNear: 40, fogFar: 85 }
       }
     };
-    const appStore = legacy_createStore((state = initialState, action) =>
-      action.state || { ...state, nglReducers: nglReducers(state.nglReducers, action) }
-    );
+    const appStore = legacy_createStore((state = initialState, action) => {
+      const next = action.state || state;
+      const selection = selectionReducers(next.selectionReducers, action);
+      const ngl = nglReducers(next.nglReducers, action);
+      if (selection === next.selectionReducers && ngl === next.nglReducers) return next;
+      return { ...next, selectionReducers: selection, nglReducers: ngl };
+    });
     const ui = designsOpen => (
       <Provider store={appStore}>
         <NglContext.Provider value={context}>
-          <div data-testid="wide-layout">{!designsOpen && <OutPortal node={portal} />}</div>
-          <div data-testid="designs-layout">{designsOpen && <OutPortal node={portal} />}</div>
+          <ReviewWorkspace panels={{ rhs: { title: 'Design review', content: null } }}>
+            <div data-testid="wide-layout">{!designsOpen && <OutPortal node={portal} />}</div>
+            <div data-testid="designs-layout">{designsOpen && <OutPortal node={portal} />}</div>
+            <ReviewButton side="rhs" />
+          </ReviewWorkspace>
           <InPortal node={portal}>
             <MoorhenView div_id="major_view" deferInitialPresentation />
           </InPortal>
@@ -135,12 +135,14 @@ describe('embedded Moorhen viewport', () => {
     try {
       view = render(ui(false));
       await act(async () => {});
-      expect(observers).toHaveLength(0);
+      // ReviewWorkspace observes its dock before Moorhen finishes initializing.
+      expect(observers).toHaveLength(1);
       expect(getComputedStyle(document.getElementById('major_view')).backgroundColor).toBe('rgb(255, 255, 255)');
       await act(async () => finishInitialization());
-      expect(observers).toHaveLength(1);
-      const observer = observers[0];
+      expect(observers).toHaveLength(2);
+      const observer = observers[1];
       const panel = document.getElementById('major_view');
+      expect(getComputedStyle(panel).isolation).toBe('isolate');
       const canvas = view.getByTestId('webgl-canvas');
       const adapter = MoorhenViewerAdapter.mock.results[0].value;
       expect(adapter.setParameters).toHaveBeenCalledWith(expect.objectContaining(initialState.nglReducers.viewParams));
@@ -148,7 +150,7 @@ describe('embedded Moorhen viewport', () => {
       expect(interactionsSwitch).not.toBeChecked();
       await act(async () => fireEvent.click(interactionsSwitch));
       expect(adapter.setNglStyleInteractions).toHaveBeenCalledWith(true);
-      expect(getComputedStyle(canvas.closest('.baby-gru')).opacity).toBe('0');
+      expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('0');
       expect(view.getByText('Preparing view...')).toBeInTheDocument();
       expect(observer.observe).toHaveBeenCalledWith(panel);
       expect(adapter.resize).not.toHaveBeenCalled();
@@ -162,10 +164,26 @@ describe('embedded Moorhen viewport', () => {
         })
       );
       await act(async () => flushFrames());
-      expect(getComputedStyle(canvas.closest('.baby-gru')).opacity).toBe('0');
+      expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('0');
       await act(async () => flushFrames());
-      expect(getComputedStyle(canvas.closest('.baby-gru')).opacity).toBe('1');
+      expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('1');
       await act(async () => appStore.dispatch({ type: 'SNAPSHOT_LOAD_STARTED', state: initialState }));
+
+      fireEvent.click(view.getByRole('button', { name: 'Review' }));
+      expect(view.getByRole('region', { name: 'Design review' })).toBeInTheDocument();
+      observer.notify();
+      await act(async () => flushFrames());
+      fireEvent.mouseDown(view.getByRole('separator'), { button: 0 });
+      fireEvent.mouseMove(canvas, { clientY: -400 });
+      fireEvent.mouseUp(canvas);
+      observer.notify();
+      await act(async () => flushFrames());
+      fireEvent.click(view.getByRole('button', { name: 'Close review panel' }));
+      observer.notify();
+      await act(async () => flushFrames());
+      expect(view.queryByRole('region', { name: 'Design review' })).not.toBeInTheDocument();
+      expect(view.getByTestId('webgl-canvas')).toBe(canvas);
+      expect(adapter.destroy).not.toHaveBeenCalled();
 
       for (const designsOpen of [true, false, true]) {
         view.rerender(ui(designsOpen));
@@ -176,9 +194,9 @@ describe('embedded Moorhen viewport', () => {
         const parent = view.getByTestId(designsOpen ? 'designs-layout' : 'wide-layout');
         expect(parent).toContainElement(canvas);
         expect(document.getElementById('major_view')).toBe(panel);
-        expect(getComputedStyle(canvas.closest('.baby-gru')).opacity).toBe('1');
+        expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('1');
       }
-      expect(adapter.resize).toHaveBeenCalledTimes(4);
+      expect(adapter.resize).toHaveBeenCalledTimes(7);
       expect(MoorhenViewerAdapter).toHaveBeenCalledTimes(1);
       expect(adapter.destroy).not.toHaveBeenCalled();
       expect(interactionsSwitch).toBeChecked();
@@ -208,8 +226,7 @@ describe('embedded Moorhen viewport', () => {
 
       const figure = canvas.parentElement;
       expect(getComputedStyle(figure).margin).toBe('0px');
-      expect(getComputedStyle(figure).fontSize).toBe('0px');
-      expect(getComputedStyle(figure).lineHeight).toBe('0');
+      expect(getComputedStyle(figure).position).toBe('absolute');
       expect(getComputedStyle(canvas).display).toBe('block');
       expect(getComputedStyle(view.getByTestId('overlay-canvas')).position).toBe('absolute');
 

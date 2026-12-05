@@ -25,7 +25,10 @@ module.exports = {
 
   context: __dirname,
 
-  entry: ['babel-polyfill', './js/publicPath', './js/index'],
+  entry: {
+    main: ['babel-polyfill', './js/publicPath', './js/index'],
+    'review-card': require('./webpack/reviewCardEntry')
+  },
 
   output: {
     path: path.resolve(__dirname, 'bundles'),
@@ -61,6 +64,10 @@ module.exports = {
 
   module: {
     rules: [
+      {
+        test: /moorhen[\\/]moorhen-react-lib\.js$/,
+        use: path.resolve(__dirname, 'webpack/moorhenBetaChunks.js')
+      },
       {
         test: /contacts[\\/]vendor[\\/]detector\.mjs$/,
         type: 'asset/source'

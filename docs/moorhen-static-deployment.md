@@ -1,6 +1,6 @@
 # Moorhen Backend And Static Deployment Requirements
 
-Moorhen is the application's only molecular viewer. Its threaded WebAssembly runtime requires the page to be
+Moorhen 1.2.0-beta.0 is the default molecular viewer. Its threaded WebAssembly runtime requires the page to be
 cross-origin isolated. Frontend JavaScript cannot enable this after the HTML document has loaded, so the backend or
 edge proxy serving Fragalysis owns part of the runtime contract.
 
@@ -28,7 +28,7 @@ generated and remains ignored through the existing `bundles/` rule.
 
 The local asset base URL is `/bundles/moorhen`. Production must publish `bundles/moorhen` below the same static
 root used for the Webpack bundle. A deployment that prefixes frontend static files should preserve the directory
-and configure the future Moorhen wrapper with that prefixed base URL.
+and configure the Moorhen host with that prefixed base URL.
 
 The normal `start`, `build`, `watch`, and `dev` scripts run the copy step. GitHub Actions, Jenkins, and the Docker
 build additionally run `yarn verify:moorhen-assets` after the production build.
@@ -97,9 +97,9 @@ After deploying, verify representative responses:
 
 ```bash
 curl -I <fragalysis-origin>/viewer/react/preview/target/<target>/tas/<project>
-curl -I <static-root>/bundles/moorhen/CootWorker.js
-curl -I <static-root>/bundles/moorhen/moorhen.wasm
-curl -I <static-root>/bundles/moorhen/baby-gru/monomers/a/ALA.cif
+curl -I <static-root>/bundles/moorhen/MoorhenAssets/wasm/CootWorker.js
+curl -I <static-root>/bundles/moorhen/MoorhenAssets/wasm/moorhen.wasm
+curl -I <static-root>/bundles/moorhen/MoorhenAssets/monomers/a/ALA.cif
 ```
 
 The document response must contain COOP and COEP. All three asset responses must return HTTP 200, the WASM response
