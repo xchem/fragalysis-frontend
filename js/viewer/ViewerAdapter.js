@@ -43,6 +43,12 @@ export class ViewerAdapter {
     return notImplemented('setVisibility');
   }
 
+  async setNamedObjectVisibility(name, visible) {
+    const object = this.getObject(name);
+    if (!object) throw new Error(`Missing displayed object ${name}.`);
+    return this.setVisibility(object, visible);
+  }
+
   getVisibility() {
     return notImplemented('getVisibility');
   }

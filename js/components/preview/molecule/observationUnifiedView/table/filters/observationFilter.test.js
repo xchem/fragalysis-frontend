@@ -25,7 +25,7 @@ jest.mock('../../../../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: {} }
 const hit = buildObservationViewConfig(LHS_OBSERVATION_VIEW_CONFIG);
 const design = buildObservationViewConfig(RHS_OBSERVATION_VIEW_CONFIG);
 const clickIcon = name => fireEvent.click(screen.getByTestId(name).closest('button'));
-const displayed = () => screen.getByRole('checkbox', { name: 'Always show displayed hits' });
+const displayed = (items = 'hits') => screen.getByRole('checkbox', { name: 'Always show displayed ' + items });
 const coordinates = () => screen.getByRole('checkbox', { name: /Coordinate search/ });
 
 const setup = (viewConfig, selection, props = {}) => {
@@ -85,7 +85,7 @@ describe('observation filter', () => {
     clickIcon('FilterAltIcon');
     expect(actions.splice(0)).toStrictEqual([setActiveCoordinateFilterSide(side)]);
 
-    fireEvent.click(displayed());
+    fireEvent.click(displayed(side === 'rhs' ? 'designs' : 'hits'));
     const toggled = { ...initial, alwaysShowDisplayedHits: !usesSharedReads };
     expect(actions.splice(0)).toStrictEqual([
       setShowDisplayedMolecules(!usesSharedReads, side),

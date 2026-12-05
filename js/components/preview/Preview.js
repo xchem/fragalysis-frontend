@@ -57,6 +57,7 @@ import {
   setTagEditorOpen,
   setMoleculeForTagEdit,
   setToastMessages,
+  setRHSDisplayAllMolecules,
   setLHSIsFullyRendered
 } from '../../reducers/selection/actions';
 import { LoadingContext } from '../loading';
@@ -87,7 +88,13 @@ import { ReviewLigandProvider } from './review/ReviewLigandProvider';
 import { ReviewScoreProvider } from './review/ReviewScoreProvider';
 
 const ReactGridLayout = WidthProvider(ResponsiveGridLayout);
-const reviewPanels = { rhs: { title: 'Design review', content: <RhsReviewPanel /> } };
+const reviewPanels = {
+  rhs: {
+    title: 'Design review',
+    notice: '** BEWARE: INTERACTIONS ARE AN EXPERIMENTAL FEATURE **',
+    content: <RhsReviewPanel />
+  }
+};
 
 const useStyles = makeStyles(theme => ({
   root: {
@@ -126,6 +133,7 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
 
   const customDatasets = useSelector(state => state.datasetsReducers.datasets);
   const target_on = useSelector(state => state.apiReducers.target_on);
+  const isDirectDisplay = useSelector(state => Object.keys(state.apiReducers.direct_access || {}).length > 0);
   const sessionProjectId = useSelector(state => state.projectReducers.currentProject.projectID);
   const isTrackingRestoring = false; //useSelector(state => state.trackingReducers.isTrackingCompoundsRestoring);
 
@@ -172,6 +180,9 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
       (!lhsDataIsLoaded || loadedTargetRef.current !== target_on || loadedProjectRef.current !== sessionProjectId);
 
     if (shouldLoadTarget) {
+      if (loadedTargetRef.current !== target_on && !isStateLoaded && !isDirectDisplay) {
+        dispatch(setRHSDisplayAllMolecules(true));
+      }
       loadedTargetRef.current = target_on;
       loadedProjectRef.current = sessionProjectId;
       dispatch(setLHSIsFullyRendered(false));
@@ -189,7 +200,16 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
         dispatch(setLHSDataIsLoaded(true));
       });
     }
-  }, [dispatch, target_on, sessionProjectId, isSnapshot, setMoleculesAndTagsAreLoading, lhsDataIsLoaded]);
+  }, [
+    dispatch,
+    target_on,
+    sessionProjectId,
+    isSnapshot,
+    isStateLoaded,
+    isDirectDisplay,
+    setMoleculesAndTagsAreLoading,
+    lhsDataIsLoaded
+  ]);
 
   /*
      Loading datasets

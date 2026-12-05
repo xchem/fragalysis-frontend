@@ -36,9 +36,7 @@ import {
   getMoleculeTagForTag,
   createMoleculeTagObject,
   augumentTagObjectWithId,
-  compareTagsAsc,
-  isTagVisibleOnSide,
-  TAG_META_CATEGORIES
+  compareTagsAsc
 } from '../utils/tagUtils';
 import { DJANGO_CONTEXT } from '../../../../utils/djangoContext';
 import { TOAST_LEVELS } from '../../../toast/constants';
@@ -240,38 +238,11 @@ export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) =>
     dispatch(setCompoundIdentifiers(compoundIdentifiers));
     dispatch(setAllDataLoaded(true));
 
-    //now let's create poses for RHS
-    // const rhsObservations = allMolecules.filter(mol => mol.experiment === null);
-    // const generatedPoses = [];
-    // rhsObservations.forEach(obs => {
-    //   const existingPose = generatedPoses.find(p => p.display_name === obs.name);
-    //   if (!existingPose) {
-    //     generatedPoses.push({
-    //       id: v4(),
-    //       // id: 'virtual-' + observation.id,
-    //       // id: observation.id + 1000,
-    //       display_name: obs.name,
-    //       canon_site: null,
-    //       compound: obs.cmpd,
-    //       main_site_observation: obs.id,
-    //       site_observations: [obs.id],
-    //       main_site_observation_cmpd_code: obs.cmpd_code,
-    //       smiles: obs.smiles,
-    //       code: obs.code,
-    //       canonSiteConf: obs.canon_site_conf,
-    //       canonSite: null,
-    //       associatedObs: [{ ...obs }]
-    //     });
-    //   } else {
-    //   }
-    // });
-
     // console.log(`snapshotDebug - loadMoleculesAndTagsNew - before getPoses`);
     return getPoses(targetId).then(poses => {
       // console.log(`snapshotDebug - loadMoleculesAndTagsNew - after getPoses`);
       const modifiedLhsPoses = [];
       const modifiedRhsPoses = [];
-      const rhsPoseObservationIds = new Set();
       // console.log(`snapshotDebug - loadMoleculesAndTagsNew - no. of poses received: ${poses?.length}`);
       poses?.forEach(pose => {
         const siteObs = getObservations(pose.site_observations);
@@ -308,51 +279,13 @@ export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) =>
         });
         newObject['associatedObs'] = associatedObs;
 
-        // rhs poses are not linked to an experiment - currently this can't happen because there are no poses for rhs virtual observations
+        // Virtual observations have no experiment.
         if (firstObs?.experiment === null) {
           modifiedRhsPoses.push(newObject);
-          pose.site_observations.forEach(id => rhsPoseObservationIds.add(id));
         } else {
           modifiedLhsPoses.push(newObject);
         }
       });
-
-      tags
-        .filter(tag => isTagVisibleOnSide(tag, TAG_META_CATEGORIES.RHS))
-        .forEach(tag => {
-          if (tag.site_observations?.some(id => rhsPoseObservationIds.has(id))) {
-            return;
-          }
-          const siteObs = getObservations(tag.site_observations);
-          const firstObs = siteObs[0];
-          if (!firstObs) return;
-
-          const associatedObs = siteObs.sort((a, b) => {
-            if (a.code < b.code) {
-              return -1;
-            }
-            if (a.code > b.code) {
-              return 1;
-            }
-            return 0;
-          });
-
-          modifiedRhsPoses.push({
-            id: `rhs-tag-${tag.id}`,
-            display_name: tag.upload_name || tag.tag,
-            canon_site: null,
-            compound: firstObs.cmpd,
-            main_site_observation: firstObs.id,
-            site_observations: associatedObs.map(obs => obs.id),
-            main_site_observation_cmpd_code: firstObs.cmpd_code,
-            smiles: firstObs.smiles,
-            code: tag.upload_name || tag.tag,
-            canonSiteConf: firstObs.canon_site_conf,
-            canonSite: null,
-            associatedObs
-          });
-          associatedObs.forEach(obs => rhsPoseObservationIds.add(obs.id));
-        });
 
       modifiedLhsPoses.sort((a, b) => {
         if (a.code < b.code) {

@@ -241,6 +241,67 @@ Across reopen and scroll cycles, 46 instrumented retiring frames reached page hi
 
 **Recommended manual check.** Open snapshot 13 at 50%, switch the remaining three cards to 3D and rotate one of them. Reverse the sort, narrow the window, scroll to the other row and back, then close and reopen Review. Check that the rotation and two mapped inspirations return to their respective cards. User acceptance is pending.
 
+### Follow-up. Give the inspiration picture row to the 3D viewer, 2026-12-04
+
+The user requested more vertical space for Moorhen when a design card switches to 3D. At 100% card size, the image area now grows from 180 to 248 px by reclaiming the 68 px inspiration picture row. The 540 px card still fits the same grid row. Each card uses its own selected mode, including when a saved mode is restored. [Card layout](../js/components/preview/review/ReviewCard.js) · [Card view](../js/components/preview/review/ReviewCardView.js)
+
+In 3D the strip keeps its inspiration names, detail links, center buttons and event-map controls. A compact visibility button takes over the picture's main Preview show/hide action. Switching to 2D or Interactions restores the pictures. [Inspiration strip](../js/components/preview/review/ReviewInspirations.js) · [Inspiration action](../js/components/preview/review/ReviewInspirationImage.js) · [Ligand button](../js/components/preview/review/ReviewLigandImage.js)
+
+| Verification | Result |
+| --- | --- |
+| Automated mode and strip checks | **PASS.** `yarn test:ci --runTestsByPath` passed 18 tests across ReviewInspirations, Review3DImage, ReviewInteractionImage and ReviewGrid. The [strip regression test](../js/components/preview/review/ReviewInspirations.test.js) covers opening in saved 3D mode, horizontal scrolling, changing modes and preserving the selected map. |
+| Full Jest suite | **FAIL.** `yarn test:ci` passed 988 of 989 tests across 138 suites. The score-ordering case in RhsSharedFilters expected four mounted cards and found eight. Re-running that case in the isolated copy with all six files from this change restored to their pre-change versions reproduced the same four extra cards. The working tree already had a change from one to three overscan rows in ReviewGrid. |
+| Build and static checks | **PASS.** Ran `yarn build` in an isolated copy of the working tree to keep the running Django development bundle available. The stats validator passed with the two usual bundle-size warnings. `yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). Targeted ESLint and Prettier passed on all six changed JavaScript files. |
+| Live Chrome on the Django-backed A71EV2A target | **PASS.** At 100%, v1a had two pictures and a 180 px image area in 2D and Interactions. In 3D it had zero pictures, a 248 px image area and a 342 × 222 px native canvas. v2a stayed in 2D. Both inspiration IDs fitted in full. Toggled x0229b in the main Preview and displayed the x0188a event map in the card. The map selection survived mode changes and closing and reopening Review at 50% card size. |
+| Snapshot workflow | **NOT RUN** on the live stack for this layout change. Saved 3D mode is covered by the card and strip tests. |
+
+**Recommended manual check.** Switch a card with inspirations to 3D, rotate its ligands and toggle an event map. Switch back to 2D and check that its inspiration pictures return. User acceptance is pending.
+
+### Follow-up. Fit the details below the 3D viewer, 2026-12-04
+
+The user reported a vertical scrollbar below each 3D canvas, with the inspiration heading or comment history out of sight. The fixed 248 px image area left too little room for the details. In 3D the details now take their content height, and Moorhen fills the remaining card height. The details use a 4 px row gap. The inspiration strip reserves space for a horizontal scrollbar only when the browser needs one. [Card layout](../js/components/preview/review/ReviewCard.js) · [Card details](../js/components/preview/review/ReviewCardDetails.js) · [Inspiration strip](../js/components/preview/review/ReviewInspirations.js)
+
+| Verification | Result |
+| --- | --- |
+| Live Django page | **PASS.** Opened A71EV2A designs v1a and v2a together in 3D. At both 100% and 50% card size, each details region had a 207 px client height and a 207 px scroll height, with History inside the card. At 100% the two 540 px cards each had a 255 px image area and a 230 px viewer frame. Opened and closed v1a's History, then returned it to 2D and verified the inspiration pictures and 180 px image area returned while v2a stayed in 3D. |
+| Focused Jest and static checks | **PASS.** `yarn test:ci --runTestsByPath` passed 39 tests across ReviewInspirations, Review3DImage, ReviewGrid, reviewMainStatus and RhsReviewPanel. Targeted ESLint, Prettier and `git diff --check` passed. |
+| Broader verification | **NOT RUN.** The full Jest suite, production build and snapshot round-trip were outside this focused layout check. The browser check used the development bundle. |
+
+**Recommended manual check.** Switch the pictured v6a and v6b cards to 3D and open History without scrolling inside either card. User acceptance is pending.
+
+### Follow-up. Card inspiration visibility and the Designs navigator, 2026-12-04
+
+The user specified that each inspiration’s target icon controls the card’s own Moorhen viewer in 3D. In 2D and Interactions it still centers the main Preview on a displayed inspiration. The eye continues to control main Preview visibility. The user also scoped the “hits” label changes to the Designs side and requested that Show all designs start enabled on a fresh Preview.
+
+The [inspiration target button](../js/components/preview/review/CardInspirationToggle.js) changes visibility on the loaded molecule. The card keeps its camera, design, other inspirations and event maps in place. The [card settings](../js/constants/reviewSettings.js) store hidden inspiration IDs so scrolling a card out of view, changing modes or restoring a snapshot can recreate its visibility choices. Older snapshots show every available card inspiration. The [Moorhen adapter](../js/viewer/MoorhenViewerAdapter.js) orders visibility changes with native disposal for the same object name.
+
+The Designs wrappers provide the wording for the tag controls, navigator selection buttons and displayed-observations filter. [Preview startup](../js/components/preview/Preview.js) enables the Designs list filter once on a fresh target. Snapshot restoration and direct-display links retain their existing initialization paths.
+
+| Verification | Result |
+| --- | --- |
+| Card, adapter, snapshot settings and filter tests | **PASS.** Six focused Jest suites passed 115 tests. They cover separate cards sharing one inspiration, unchanged camera calls, resuming a hidden ligand, snapshot serialization, disabling unavailable ligands, queued disposal and side-specific filter labels. |
+| Full Jest suite | **FAIL on the full run, PASS on the isolated retry.** `yarn test:ci --silent` passed 990 of 991 tests across 138 suites. The structure-filter reset test in `RhsSharedFilters.test.js` exceeded Jest’s five-second timeout. The same test passed on its own with the original timeout. The final card-toggle and native-disposal tests also passed when rerun after the adapter change. |
+| Production build and static assets | **PASS.** Ran `yarn build` in an isolated copy of the frontend so Django could keep serving its development bundle. The Webpack stats validator passed with the two usual bundle-size warnings. `yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). The changed paths passed `git diff --check`. The application files had eight existing ESLint warnings. The native adapter test file retained the same 68 lint errors and two warnings as HEAD. |
+| Local Django Preview | **PASS.** On Flavi_NS5_RdRp, v1a and v1b shared 5f41-a. Toggling it off in v1a changed the ligand pixels there and left the v1b canvas identical. Toggling it back on restored the original ligand pixels exactly. The main Preview eye stayed off until clicked separately. With the main ligand visible, the centering button worked in 2D and Interactions. Show all designs was pressed on first opening Designs, and a manual switch to off survived closing and reopening the panel. Show all hits remained off. |
+| Live snapshot save and restore | **NOT RUN.** The local Preview was signed out. The automated snapshot round-trip and card remount checks cover the stored choices. |
+
+**Recommended manual check.** Rotate a 3D card, toggle a shared inspiration and compare it with the adjacent card. Open a saved snapshot with Show all designs switched off and check its saved card choices. User acceptance is pending.
+
+### Follow-up. Correct the 3D eye and target, and adjust panel layout, 2026-12-04
+
+The user revised the preceding icon assignment. In every mode the target centers the main Preview on a displayed inspiration. In 3D the eye now shows or hides that inspiration inside the individual card, retaining the card camera and its saved visibility choices. The two picture-based modes keep their main Preview actions. [Inspiration strip](../js/components/preview/review/ReviewInspirations.js) · [Card eye](../js/components/preview/review/CardInspirationToggle.js)
+
+The four tag actions now use the panel width with compact spacing. The user’s bold warning, including the surrounding asterisks, sits at the center of the blue Design review title bar. [Tag controls](../js/components/preview/tags/details/tagDetails.js) · [Review header](../js/components/preview/review/ReviewPanel.js)
+
+| Verification | Result |
+| --- | --- |
+| Live Django Preview | **PASS.** On Flavi_NS5_RdRp, displayed 5f41-a in the main Preview, opened v1a in 3D, hid the inspiration with the eye, and used its enabled target. The card ligand stayed hidden when centering. The main ligand was still displayed on return to 2D. Showing the inspiration restored the original card ligand pixels exactly. The warning had computed font weight 700 and its center was within 0.001 CSS pixels of the header midpoint. |
+| Four-button layout | **PASS.** The live session was signed out. A separate browser fixture used the actual Tag Details component, theme and signed-in controls. In a 400 px panel, all four buttons, including Edit tags, had the same top coordinate of 41.15 px on first render. |
+| Automated checks | **PASS.** Five focused Jest suites passed 55 tests covering the card eye, mode switches, main Preview controls, tag details and the Review workspace. The tag details test passed again after adjusting the button padding. The isolated production build and Webpack stats check passed with the two usual bundle-size warnings. The asset check verified 262 Moorhen files. |
+| Broader verification | **NOT RUN.** The full Jest suite and live snapshot save/restore were outside this control and layout correction. |
+
+**Recommended manual check.** With the same inspiration displayed in the main Preview and in a rotated card, hide it using the eye and then click the target. Confirm the main view centers while the card retains its rotation and hidden ligand. User acceptance is pending.
+
 ## Open questions and deferred scope
 
 The product decisions needed to plan the feature are resolved. Stage 5 measured five visible 3D cards on one Windows machine. Each extra live viewer added 21 worker scopes on that machine, and five cards plus Preview exceeded 21 GiB of Chrome-attributed memory. Larger grids and other hardware remain unmeasured. User acceptance is pending. Per-map contour editors, additional density types and protein display are outside this revision.

@@ -10,6 +10,7 @@ import { reloadSelectionReducer } from '../../../reducers/selection/actions';
 import { ReviewInteractionImage } from './ReviewInteractionImage';
 import { ReviewCardViewProvider, useCardView } from './ReviewCardView';
 import { EventMapControl } from './ReviewEventMap';
+import { CardInspirationToggle } from './CardInspirationToggle';
 import { createReviewCardFrame } from '../../moorhenView/card/createReviewCardFrame';
 import { scheduleCardStartup } from './reviewCardScene';
 
@@ -32,13 +33,22 @@ const mappedHits = [
   member('3', { sdf_info: sdf, event_file: '/3.ccp4' }),
   member('4', { sdf_info: sdf, event_file: '/media/None' })
 ];
-function MapControls({ card }) {
+function InspirationControls({ card }) {
   const { in3D } = useCardView();
-  return in3D && card.inspirations?.map(hit => <EventMapControl key={hit.id} member={hit} />);
+  return (
+    in3D &&
+    card.inspirations?.map(hit => (
+      <React.Fragment key={hit.id}>
+        <EventMapControl member={hit} />
+        <CardInspirationToggle item={hit} />
+      </React.Fragment>
+    ))
+  );
 }
 const viewer = () => ({
   loadObject: jest.fn().mockResolvedValue([]),
   removeObjects: jest.fn().mockResolvedValue(undefined),
+  setNamedObjectVisibility: jest.fn().mockResolvedValue(undefined),
   getRendererElement: () => ({ width: 342, height: 158, clientWidth: 342, clientHeight: 158 }),
   centerReviewLigands: jest.fn(),
   prepareInitialView: jest.fn(() => true),
@@ -66,7 +76,7 @@ const setup = () => {
       <Provider store={store}>
         <ReviewCardViewProvider id={card.id}>
           <ReviewInteractionImage item={card} />
-          <MapControls card={card} />
+          <InspirationControls card={card} />
         </ReviewCardViewProvider>
       </Provider>
     );
@@ -238,6 +248,48 @@ describe('3D review image', () => {
     expect(ready).toHaveLength(3);
     ready.forEach(done => done());
     expect(ready).toHaveLength(3);
+  });
+
+  it('toggles only the card ligand without moving either camera, including after a card remount', async () => {
+    expect.hasAssertions();
+    const { mount, frames, visible, store, restore } = setup();
+    try {
+      const a = within(mount().container);
+      const b = within(mount({ ...item, id: '7' }).container);
+      const start = async (card, index) => {
+        fireEvent.click(card.getByRole('button', { name: '3D' }));
+        visible(true);
+        const adapter = viewer();
+        await act(async () => frames[index].onReady(adapter));
+        return adapter;
+      };
+      const one = await start(a, 0);
+      const two = await start(b, 1);
+      const button = (card, action) => card.getByRole('button', { name: action + ' 2 in this 3D card' });
+      expect(within(button(a, 'Hide')).getByTestId('VisibilityIcon')).toBeVisible();
+      expect(a.getByRole('button', { name: 'Show 3 in this 3D card' })).toBeDisabled();
+      await act(async () => fireEvent.click(button(a, 'Hide')));
+      expect(one.setNamedObjectVisibility.mock.calls).toStrictEqual([['inspiration-2', false]]);
+      expect(button(a, 'Show')).toHaveAttribute('aria-pressed', 'false');
+      expect(within(button(a, 'Show')).getByTestId('VisibilityOffIcon')).toBeVisible();
+      expect(button(b, 'Hide')).toHaveAttribute('aria-pressed', 'true');
+      expect(two.setNamedObjectVisibility).not.toHaveBeenCalled();
+      expect(one.centerReviewLigands).toHaveBeenCalledTimes(1);
+      expect(one.setOrientation).not.toHaveBeenCalled();
+      expect(one.loadObject).toHaveBeenCalledTimes(2);
+      expect(store.getState().selectionReducers.review.cardViews[1].hiddenInspirationIds).toStrictEqual(['2']);
+      fireEvent.click(a.getByRole('button', { name: '2D' }));
+      const resumed = await start(a, 2);
+      expect(resumed.setNamedObjectVisibility).toHaveBeenCalledWith('inspiration-2', false);
+      await act(async () => fireEvent.click(button(a, 'Show')));
+      expect(resumed.setNamedObjectVisibility).toHaveBeenLastCalledWith('inspiration-2', true);
+      expect(button(a, 'Hide')).toHaveAttribute('aria-pressed', 'true');
+      expect(resumed.centerReviewLigands).not.toHaveBeenCalled();
+      expect(resumed.setOrientation).toHaveBeenCalledTimes(1);
+      expect(store.getState().selectionReducers.review.cardViews[1].hiddenInspirationIds).toBeUndefined();
+    } finally {
+      restore();
+    }
   });
 
   it('loads selected event files only, restores the choices and isolates a shared inspiration on two cards', async () => {

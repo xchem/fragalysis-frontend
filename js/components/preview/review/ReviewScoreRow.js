@@ -2,14 +2,13 @@ import React, { useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
-import { reviewMetricOptions } from './reviewOrdering';
+import { reviewScoreDisplayOptions } from './reviewOrdering';
 import { getReviewScore } from './reviewDataModel';
 import { setReviewCardScore } from './reviewScoreSettings';
 import RichTooltip from '../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 
-export const getHeaderReviewMetric = (definitions, saved) =>
-  saved || definitions.find(definition => definition.type === 'number')?.id || definitions[0]?.id || '';
+export const getHeaderReviewMetric = (options, saved) => saved || options[0]?.id || '';
 export const formatReviewScore = score =>
   score.available ? String(score.numericModifier != null ? score.rawValue ?? score.value : score.value) : 'Unavailable';
 const useStyles = makeStyles({
@@ -30,7 +29,7 @@ export const ReviewScoreRow = ({ item, definitions }) => {
   const dispatch = useDispatch();
   const header = useSelector(state => state.selectionReducers.review?.scoreDisplay?.headerMetric);
   const override = useSelector(state => state.selectionReducers.review?.scoreDisplay?.overrides?.[item.id]);
-  const options = useMemo(() => reviewMetricOptions(definitions), [definitions]);
+  const options = useMemo(() => reviewScoreDisplayOptions(definitions), [definitions]);
   const selected = override || getHeaderReviewMetric(options, header);
   const metric = options.find(option => option.id === selected);
   const score = metric ? getReviewScore(item, selected) : { available: false, reason: 'metric-unavailable' };

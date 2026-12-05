@@ -64,6 +64,8 @@ export function normalizeCardView(value) {
   if (['2D', 'Interactions', '3D'].includes(value?.mode)) view.mode = value.mode;
   const enabledMapIds = ids(value?.enabledMapIds);
   if (enabledMapIds.length) view.enabledMapIds = enabledMapIds;
+  const hiddenInspirationIds = ids(value?.hiddenInspirationIds);
+  if (hiddenInspirationIds.length) view.hiddenInspirationIds = hiddenInspirationIds;
   const camera = normalizeCardCamera(value?.camera);
   if (camera) view.camera = camera;
   return view;

@@ -138,7 +138,7 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
                 }}
               />
             }
-            label="Always show displayed hits"
+            label={`Always show displayed ${viewConfig.itemLabelPlural || 'hits'}`}
           />
         </Grid>
       </Grid>

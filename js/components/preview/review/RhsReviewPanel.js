@@ -20,6 +20,7 @@ import { ReviewGradeFilters } from './ReviewGradeFilters';
 import { ReviewExportAction } from './ReviewExportAction';
 import { ReviewScoreToolbar } from './ReviewScoreToolbar';
 import { MAX_REVIEW_CARD_PERCENT } from '../../../constants/reviewSettings';
+import { refreshQualityStatuses } from '../molecule/moleculeView/qualityStatus/api/apiActions';
 
 const renderActions = item => <ReviewCenterButton item={item} />;
 const renderHeading = item => <ReviewObservationLink item={item} />;
@@ -38,6 +39,7 @@ export const RhsReviewPanel = () => {
   const classes = useStyles();
   const dispatch = useDispatch();
   const loaded = useSelector(state => state.apiReducers.rhsDataIsLoaded);
+  const targetId = useSelector(state => state.apiReducers.target_on);
   const cardSizePercent = useSelector(
     state => state.selectionReducers.review?.cardSizePercent ?? MAX_REVIEW_CARD_PERCENT
   );
@@ -112,7 +114,12 @@ export const RhsReviewPanel = () => {
           renderDetails={renderDetails}
         />
       )}
-      <ReviewExportAction key={scope} designCount={loaded ? result.data.observations.length : undefined} />
+      <ReviewExportAction
+        key={scope}
+        targetId={targetId}
+        onExported={() => dispatch(refreshQualityStatuses())}
+        designCount={loaded ? result.data.observations.length : undefined}
+      />
     </>
   );
 };

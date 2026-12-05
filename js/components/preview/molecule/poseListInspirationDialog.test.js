@@ -1,10 +1,11 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
 import { applyMiddleware, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { rootReducer } from '../../../reducers/rootReducer';
+import { setRHSCompoundsList } from '../../../reducers/api/actions';
 import { setObsInspirationDialogPoseId } from '../../../reducers/selection/actions';
 import { ThemeProvider } from '../../../ui/styles';
 import { getTheme } from '../../../theme';
@@ -64,11 +65,12 @@ describe('navigator inspiration dialog', () => {
           ...initial.apiReducers,
           all_mol_lists: [...hits, ...designs],
           lhs_compounds_list: hits.map(makePose),
-          rhs_compounds_list: designs.map(makePose),
+          rhs_compounds_list: [],
           lhsDataIsLoaded: true,
           rhsDataIsLoaded: true,
           noTagsReceived: true
-        }
+        },
+        datasetsReducers: { ...initial.datasetsReducers, moleculeLists: { 7: designs } }
       };
       // Fail once after the transfer has cleared the old dialog, so recovery has to reopen and reanchor it.
       let failTransfer = false;
@@ -104,6 +106,9 @@ describe('navigator inspiration dialog', () => {
       );
       const rhs = within(screen.getByRole('region', { name: 'Designs' }));
       const lhs = within(screen.getByRole('region', { name: 'Hits' }));
+      expect(store.getState().apiReducers.rhs_compounds_list).toStrictEqual([]);
+      expect(rhs.queryByRole('button', { name: 'F' })).toBeNull();
+      act(() => store.dispatch(setRHSCompoundsList(designs.map(makePose))));
       const [first, second] = await rhs.findAllByRole('button', { name: 'F' });
       expect(lhs.queryByRole('button', { name: 'F' })).toBeNull();
       const assertDialog = async (button, design) => {

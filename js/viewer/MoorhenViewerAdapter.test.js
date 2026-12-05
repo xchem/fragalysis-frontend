@@ -2024,6 +2024,30 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(molecule.delete).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for a card ligand to finish showing before disposing its native representation', async () => {
+    expect.hasAssertions();
+    const { adapter, molecule } = createAdapter();
+    const name = 'inspiration-2';
+    await adapter.loadMolecule('ATOM\n', { name, fromString: true });
+    const representation = adapter.getRepresentations(molecule)[0].nativeRepresentation;
+    await adapter.setNamedObjectVisibility(name, false);
+    expect(representation.hide).toHaveBeenCalledWith();
+    let finish;
+    representation.show.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const showing = adapter.setNamedObjectVisibility(name, true);
+    const closing = adapter.destroy();
+    expect(molecule.delete).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([showing, closing]);
+    expect(molecule.delete).toHaveBeenCalledTimes(1);
+    expect(adapter.getObject(name)).toBeUndefined();
+  });
+
   it('drains pending loads during teardown instead of leaving newly registered structures behind', async () => {
     const { adapter, molecule } = createAdapter();
     let release;

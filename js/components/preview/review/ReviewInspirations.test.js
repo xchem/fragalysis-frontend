@@ -7,8 +7,9 @@ import { getTheme } from '../../../theme';
 import { ToastContext } from '../../toast';
 import { ReviewInspirations } from './ReviewInspirations';
 import { ReviewObservationLink } from './ReviewObservationLink';
-import { ReviewCardViewProvider } from './ReviewCardView';
+import { RhsReviewCard } from './ReviewCardView';
 import { selectionReducers } from '../../../reducers/selection/selectionReducers';
+import { UPDATE_REVIEW_CARD } from '../../../constants/reviewSettings';
 
 jest.mock('./MoleculeReviewImage', () => ({
   MoleculeReviewImage: ({ label }) => <img alt={`Molecule ${label}`} />
@@ -85,15 +86,18 @@ describe('review inspiration strip and linked identifiers', () => {
       const item = { id: '1', label: 'v1', inspirations: Array.from({ length: 10 }, (_, i) => inspiration(i + 10)) };
       item.inspirations[0].observation.event_file = '/hit.ccp4';
       const result = view(
-        <ReviewCardViewProvider id={item.id}>
-          <ReviewInspirations item={item} />
-        </ReviewCardViewProvider>,
+        <RhsReviewCard id={item.id} label={item.label} details={<ReviewInspirations item={item} />} />,
         { cardViews: { [item.id]: { mode: '3D' } } }
       );
       resize(144);
       const initialState = result.store.getState();
       const strip = screen.getByRole('region', { name: 'Scroll inspirations for v1' });
       const checkbox = () => screen.queryByRole('checkbox', { name: 'Event map for x10' });
+      expect(screen.queryByRole('img')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Center on ligand for x10' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Show x10 in this 3D card' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Show ligand for x10' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Details for x10' })).toBeVisible();
       expect(screen.getByRole('checkbox', { name: 'Event map for x11' })).toBeDisabled();
       fireEvent.click(checkbox());
       fireEvent.scroll(strip, { target: { scrollLeft: 1200 } });
@@ -105,6 +109,19 @@ describe('review inspiration strip and linked identifiers', () => {
       expect(result.store.getState().selectionReducers.toBeDisplayedList).toBe(
         initialState.selectionReducers.toBeDisplayedList
       );
+      const chooseMode = mode =>
+        act(() => result.store.dispatch({ type: UPDATE_REVIEW_CARD, id: item.id, revision: 0, settings: { mode } }));
+      chooseMode('Interactions');
+      expect(screen.getByRole('button', { name: 'Center on ligand for x10' })).toBeVisible();
+      expect(screen.getByRole('img', { name: 'Molecule x10' })).toBeVisible();
+      expect(checkbox()).not.toBeInTheDocument();
+      chooseMode('3D');
+      expect(screen.queryByRole('img')).not.toBeInTheDocument();
+      expect(checkbox()).toBeChecked();
+      chooseMode('2D');
+      expect(screen.getByRole('button', { name: 'Center on ligand for x10' })).toBeVisible();
+      expect(screen.getByRole('img', { name: 'Molecule x10' })).toBeVisible();
+      expect(checkbox()).not.toBeInTheDocument();
     });
   });
 

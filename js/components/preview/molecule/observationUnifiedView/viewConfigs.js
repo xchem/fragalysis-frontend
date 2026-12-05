@@ -115,6 +115,7 @@ export const LHS_OBSERVATION_VIEW_CONFIG = {
 
 export const RHS_OBSERVATION_VIEW_CONFIG = {
   kind: 'rhs',
+  itemLabelPlural: 'designs',
   navigatorFilterSelectors: designFilterSelectors,
   observationFilterActions: designFilterActions,
   getBaseColumns: () => cloneColumns(RHS_COLUMNS),

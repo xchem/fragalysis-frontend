@@ -12,7 +12,6 @@ import {
 
 const findObservationPose = (poses, observation) => poses.find(pose => pose.id === observation.pose);
 
-// Both navigators edit persisted poses here. A projected row ID only identifies the dialog's anchor.
 export const persistedObservationPoseOperations = {
   selectPoses: state => state.apiReducers.lhs_compounds_list,
   findObservationPose,

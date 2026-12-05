@@ -17,10 +17,11 @@ jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 7 } }))
 const panels = {
   rhs: {
     title: 'Design review',
+    notice: '** BEWARE: INTERACTIONS ARE AN EXPERIMENTAL FEATURE **',
     content: (
       <>
         <p>RHS content</p>
-        <ReviewExportAction />
+        <ReviewExportAction targetId={1} />
       </>
     )
   },
@@ -280,8 +281,10 @@ describe('review workspace', () => {
       const buttons = screen.getAllByRole('button', { name: 'Review' });
       fireEvent.click(buttons[0]);
       expect(screen.getByRole('region', { name: 'Design review' })).toHaveTextContent('RHS content');
+      expect(screen.getByRole('strong')).toHaveTextContent(panels.rhs.notice);
       fireEvent.click(buttons[1]);
       expect(screen.queryByRole('region', { name: 'Design review' })).not.toBeInTheDocument();
+      expect(screen.queryByText(panels.rhs.notice)).not.toBeInTheDocument();
       expect(within(screen.getByRole('region', { name: 'Hit review' })).getByText('LHS content')).toBeInTheDocument();
       expect(buttons[0]).toHaveAttribute('aria-expanded', 'false');
       expect(buttons[1]).toHaveAttribute('aria-expanded', 'true');

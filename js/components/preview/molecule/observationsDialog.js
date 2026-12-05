@@ -57,6 +57,7 @@ import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import RichTooltip from '../../tooltip/RichTooltip';
 
 const MIN_PANEL_HEIGHT = 250;
+const selectNoPoses = () => null;
 
 const useStyles = makeStyles(theme => ({
   paper: {
@@ -254,9 +255,9 @@ export const ObservationsDialog = memo(
 
     const searchSettings = useSelector(state => state.selectionReducers.searchSettings);
 
-    const poses = useSelector(poseOperations.selectPoses);
+    const poses = useSelector(poseOperations?.selectPoses ?? selectNoPoses);
     const compatiblePoses = useMemo(
-      () => dispatch(poseOperations.getCompatiblePoses(poses, observationsDataList[0])),
+      () => poseOperations && dispatch(poseOperations.getCompatiblePoses(poses, observationsDataList[0])),
       [dispatch, observationsDataList, poseOperations, poses]
     );
 
@@ -317,7 +318,7 @@ export const ObservationsDialog = memo(
       [moleculesToEditIds, observationsDataList]
     );
     const selectedObservation = allSelectedMolecules.length === 1 ? allSelectedMolecules[0] : null;
-    const selectedPose = selectedObservation && poseOperations.findObservationPose(poses, selectedObservation);
+    const selectedPose = selectedObservation && poseOperations?.findObservationPose(poses, selectedObservation);
 
     const isLigandOn = ligandList.some(moleculeID => moleculeList.some(molecule => molecule.id === moleculeID));
     const proteinControlList = useMemo(
@@ -1147,7 +1148,7 @@ export const ObservationsDialog = memo(
                   </Grid>
                 )}
               </Grid>
-              {DJANGO_CONTEXT.pk && (
+              {poseOperations && DJANGO_CONTEXT.pk && (
                 <Grid item>
                   <Grid
                     container

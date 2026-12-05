@@ -26,6 +26,9 @@ export const reviewMetricOptions = definitions => {
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 };
 
+export const reviewScoreDisplayOptions = definitions =>
+  reviewMetricOptions(definitions.filter(definition => definition.dataType === 'float'));
+
 export const createReviewComparator = (ordering, tags = [], categories = [], model, weights = new Map()) => {
   const fallback = createPoseListComparator(ordering, tags, categories);
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

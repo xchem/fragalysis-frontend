@@ -1,3 +1,4 @@
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { selectionReducers } from '../../../reducers/selection/selectionReducers';
@@ -38,7 +39,11 @@ const observations = Array.from({ length: 80 }, (_, index) => ({
   virtual_name: `v${index + 1}a`,
   tags_set: [1]
 }));
-const data = buildRhsObservationData({ observations, moleculeLists: { 10: observations } });
+const data = buildRhsObservationData({
+  observations,
+  poses: observations.map(designPose),
+  moleculeLists: { 10: observations }
+});
 data.poses = data.poses.map((pose, index) => ({
   ...pose,
   activityData: [

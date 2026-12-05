@@ -12,6 +12,7 @@ import { molecule } from '../molecule/redux/reducer';
 import { MOL_ATTRIBUTES } from '../molecule/redux/constants';
 import { selectJoinedMoleculeListLHS, selectJoinedMoleculeListRHS } from '../molecule/redux/selectors';
 import { selectRhsObservationData } from '../molecule/utils/rhsObservations';
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import { createPoseListComparator } from '../molecule/utils/poseListData';
 import { TAG_DETAILS_REMOVED_CATEGORIES } from '../../../constants/constants';
 import {
@@ -46,6 +47,7 @@ const tags = [
 const setup = (intersection, legacyCoordinates = false) => {
   const api = {
     all_mol_lists: observations,
+    rhs_compounds_list: observations.slice(0, 5).map(designPose),
     tagList: tags,
     categoryList: [{ id: 99, category: TAG_DETAILS_REMOVED_CATEGORIES[0] }]
   };

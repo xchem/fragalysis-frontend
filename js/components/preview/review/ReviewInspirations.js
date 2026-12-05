@@ -3,6 +3,7 @@ import { Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
 import { ReviewInspirationImage } from './ReviewInspirationImage';
 import { ReviewCenterButton } from './ReviewCenterButton';
+import { CardInspirationToggle } from './CardInspirationToggle';
 import { ReviewObservationLink } from './ReviewObservationLink';
 import { useCardView } from './ReviewCardView';
 import { EventMapControl } from './ReviewEventMap';
@@ -10,16 +11,18 @@ import { EventMapControl } from './ReviewEventMap';
 const WIDTH = 144;
 const GAP = 8;
 const STRIDE = WIDTH + GAP;
+const FOOTER_HEIGHT = 28;
+const INSPIRATION_IMAGE_HEIGHT = 68;
 const useStyles = makeStyles({
-  root: { height: 132, flexShrink: 0, minWidth: 0 },
-  viewport: { height: 112, overflowX: 'auto', overflowY: 'hidden', position: 'relative' },
-  track: { position: 'relative', height: 96 },
-  item: { position: 'absolute', top: 0, width: WIDTH, height: 96 },
-  image: { height: 68 },
-  footer: { display: 'flex', alignItems: 'center', gap: 4, height: 28, minWidth: 0 },
+  root: { flexShrink: 0, minWidth: 0 },
+  viewport: { overflowX: 'auto', overflowY: 'hidden', position: 'relative' },
+  track: { position: 'relative' },
+  item: { position: 'absolute', top: 0, width: WIDTH },
+  image: { height: INSPIRATION_IMAGE_HEIGHT },
+  footer: { display: 'flex', alignItems: 'center', gap: 4, height: FOOTER_HEIGHT, minWidth: 0 },
+  mapRow: { display: 'flex', alignItems: 'center', gap: 4 },
   empty: { paddingTop: 12 },
   unavailable: {
-    height: '100%',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -29,7 +32,7 @@ const useStyles = makeStyles({
 
 export const ReviewInspirations = ({ item }) => {
   const classes = useStyles();
-  const showMaps = useCardView()?.in3D && Boolean(item.inspirations?.length || item.missingInspirationIds?.length);
+  const in3D = useCardView()?.in3D;
   const members = useMemo(
     () => [...(item.inspirations || []), ...(item.missingInspirationIds || []).map(id => ({ id, unavailable: true }))],
     [item.inspirations, item.missingInspirationIds]
@@ -54,13 +57,16 @@ export const ReviewInspirations = ({ item }) => {
     measure();
   }, [order, measure]);
   const totalWidth = Math.max(0, members.length * STRIDE - GAP);
+  const memberHeight = FOOTER_HEIGHT + (in3D ? 0 : INSPIRATION_IMAGE_HEIGHT);
+  const trackHeight = memberHeight + (in3D && members.length ? 24 : 0);
+  const viewportHeight = trackHeight + 16; // Allow room for the horizontal scrollbar.
   const left = Math.min(viewport.left, Math.max(0, totalWidth - viewport.width));
   const start = Math.max(0, Math.floor(left / STRIDE) - 1);
   const end = viewport.width ? Math.min(members.length, Math.ceil((left + viewport.width) / STRIDE) + 1) : 0;
   return (
     <section
       className={classes.root}
-      style={showMaps ? { height: 156 } : undefined}
+      style={in3D ? undefined : { height: viewportHeight + 20 }}
       aria-label={`Inspirations for ${item.label}`}
     >
       <Typography component="h3" sx={{ fontSize: 12, fontWeight: 'bold' }}>
@@ -69,7 +75,7 @@ export const ReviewInspirations = ({ item }) => {
       <div
         ref={viewportRef}
         className={classes.viewport}
-        style={showMaps ? { height: 136 } : undefined}
+        style={in3D ? undefined : { height: viewportHeight }}
         role="region"
         aria-label={`Scroll inspirations for ${item.label}`}
         tabIndex={members.length ? 0 : -1}
@@ -80,25 +86,32 @@ export const ReviewInspirations = ({ item }) => {
             No inspirations available.
           </Typography>
         ) : (
-          <div className={classes.track} style={{ width: totalWidth, height: showMaps ? 120 : undefined }}>
+          <div className={classes.track} style={{ width: totalWidth, height: trackHeight }}>
             {members.slice(start, end).map((member, offset) => (
               <div key={member.id} className={classes.item} style={{ left: (start + offset) * STRIDE }}>
                 {member.unavailable ? (
-                  <Typography color="textSecondary" className={classes.unavailable}>
+                  <Typography color="textSecondary" className={classes.unavailable} style={{ height: memberHeight }}>
                     Inspiration {member.id} unavailable
                   </Typography>
                 ) : (
                   <>
-                    <div className={classes.image}>
-                      <ReviewInspirationImage item={member} />
-                    </div>
+                    {!in3D && (
+                      <div className={classes.image}>
+                        <ReviewInspirationImage item={member} />
+                      </div>
+                    )}
                     <div className={classes.footer}>
                       <ReviewCenterButton item={member} />
                       <ReviewObservationLink item={member} />
                     </div>
                   </>
                 )}
-                {showMaps && <EventMapControl member={member} />}
+                {in3D && (
+                  <div className={classes.mapRow}>
+                    {!member.unavailable && <CardInspirationToggle item={member} />}
+                    <EventMapControl member={member} />
+                  </div>
+                )}
               </div>
             ))}
           </div>

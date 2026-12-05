@@ -227,7 +227,8 @@ describe('rhs navigator/review controlled filters', () => {
     await withLayout(async () => {
       const definitions = [
         { id: 1, result_property: 'Energy', data_type: 'float', unit: 'kcal/mol' },
-        { id: 2, result_property: 'Outcome', data_type: 'text' }
+        { id: 2, result_property: 'Outcome', data_type: 'text' },
+        { id: 3, result_property: 'RMSD', data_type: 'float' }
       ];
       const records = Array.from({ length: 80 }, (_, index) => ({
         id: index + 1,
@@ -237,6 +238,7 @@ describe('rhs navigator/review controlled filters', () => {
         float_value: index === 79 ? null : -((index + 1) % 7)
       }));
       records.push({ id: 100, computed_set: 10, site_observation: 1, result_property: 2, text_value: 'accepted' });
+      records.push({ id: 101, computed_set: 10, site_observation: 1, result_property: 3, float_value: 0.75 });
       const store = setup(true, [], { definitions, records });
       const metric = getReviewMetricId({
         source: { kind: 'computed-set', id: '10' },
@@ -244,14 +246,16 @@ describe('rhs navigator/review controlled filters', () => {
         dataType: 'float',
         unit: 'kcal/mol'
       });
-      const outcome = getReviewMetricId({
+      const rmsd = getReviewMetricId({
         source: { kind: 'computed-set', id: '10' },
-        property: '2',
-        dataType: 'text',
+        property: '3',
+        dataType: 'float',
         unit: null
       });
       const first = () => within(screen.getByRole('listitem', { name: 'v1a', exact: true }));
       await waitFor(() => expect(screen.getByRole('combobox', { name: 'Header score' })).toHaveValue(metric));
+      const header = screen.getByRole('combobox', { name: 'Header score' });
+      expect(within(header).queryByRole('option', { name: /Outcome/ })).not.toBeInTheDocument();
       const scoreReads = loadReviewScoreData.mock.calls.length;
       expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('-1');
       fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: metric } });
@@ -263,11 +267,12 @@ describe('rhs navigator/review controlled filters', () => {
         .sort((a, b) => -(a % 7) + (b % 7) || a - b)
         .concat(80);
       expect(navigatorLabels()).toStrictEqual(ascendingIds.slice(0, 30).map(id => `v${id}a`));
-      expect(cardLabels()).toStrictEqual(ascendingIds.slice(0, 4).map(id => `v${id}a`));
+      const mountedCards = cardLabels();
+      expect(mountedCards).toStrictEqual(ascendingIds.slice(0, mountedCards.length).map(id => `v${id}a`));
       expect(screen.queryByLabelText('Score for v1a')).not.toBeInTheDocument();
       const visibleScore = screen.getByRole('combobox', { name: 'Score for v6a' });
       fireEvent.change(visibleScore, { target: { value: metric } });
-      fireEvent.change(screen.getByRole('combobox', { name: 'Header score' }), { target: { value: outcome } });
+      fireEvent.change(header, { target: { value: rmsd } });
       expect(visibleScore).toHaveValue('');
       expect(screen.getByLabelText('Score value for v6a')).toHaveTextContent('Unavailable');
       expect(screen.getByRole('combobox', { name: 'Sort designs by' })).toHaveTextContent('Energy');
@@ -287,11 +292,11 @@ describe('rhs navigator/review controlled filters', () => {
       expect(navigatorLabels()[0]).toBe('v80a');
       fireEvent.click(screen.getByRole('checkbox', { name: 'Ascending Review order' }));
       expect(first().getByRole('combobox', { name: 'Score for v1a' })).toHaveValue('');
-      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('accepted');
+      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('0.75');
       fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: metric } });
       expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('-1');
       fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: '' } });
-      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('accepted');
+      expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('0.75');
       expect(store.getState().nglReducers).toBe(scene);
       expect(store.getState().selectionReducers.unifiedFilter.detail).toStrictEqual({ value: 'LHS untouched' });
       expect(store.getState().selectionReducers.review.scoreDisplay.overrides).toStrictEqual({});

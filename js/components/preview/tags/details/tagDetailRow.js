@@ -90,7 +90,7 @@ const useStyles = makeStyles(theme => ({
 /**
  * TagDetailRow represents a row of TagDetails panel summary
  */
-const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection }) => {
+const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection, itemLabelPlural = 'hits' }) => {
   const classes = useStyles();
   const dispatch = useDispatch();
   const showDiscourseButton = false;
@@ -169,7 +169,7 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection
           onClick={() => handleSelectHits()}
           disabled={false}
         >
-          {hasSelectedMolecule() ? 'Unselect hits' : 'Select hits'}
+          {hasSelectedMolecule() ? 'Unselect' : 'Select'} {itemLabelPlural}
         </Button>
       </RichTooltip>
 

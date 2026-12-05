@@ -1,3 +1,4 @@
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
@@ -14,15 +15,14 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-const stateFor = (id = 1) => ({
-  apiReducers: {
-    target_on: id,
-    all_mol_lists: [{ id, code: `v${id}`, cmpd: id, smiles: 'CC' }],
-    rhs_compounds_list: []
-  },
-  selectionReducers: { rhs_selectedTagList: [] },
-  datasetsReducers: { moleculeLists: { 7: [{ id, code: `v${id}`, cmpd: id, smiles: 'CC' }] } }
-});
+const stateFor = (id = 1) => {
+  const observation = { id, code: `v${id}`, cmpd: id, smiles: 'CC' };
+  return {
+    apiReducers: { target_on: id, all_mol_lists: [observation], rhs_compounds_list: [designPose(observation)] },
+    selectionReducers: { rhs_selectedTagList: [] },
+    datasetsReducers: { moleculeLists: { 7: [observation] } }
+  };
+};
 const propsFor = state => {
   const data = selectRhsObservationData(state);
   return { data, reviewPoses: data.poses };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { legacy_createStore, applyMiddleware, combineReducers } from 'redux';
 import { thunk } from 'redux-thunk';
@@ -8,56 +8,72 @@ import { ThemeProvider } from '../../../ui/styles';
 import { getTheme } from '../../../theme';
 import { getReviewMetricId } from './reviewDataModel';
 import { ReviewScoreRow } from './ReviewScoreRow';
-import { setReviewHeaderScore } from './reviewScoreSettings';
+import { ReviewScoreToolbar } from './ReviewScoreToolbar';
+import { setReviewCardScore, setReviewHeaderScore } from './reviewScoreSettings';
 
-const metric = type => {
+const metric = (type, name) => {
   const data = {
-    name: 'Energy',
-    label: 'Energy (Method)',
-    property: 'Energy',
+    name,
+    label: `${name} (Method)`,
+    property: name,
     source: { kind: 'computed-set', id: '1', label: 'Method' },
     dataType: type,
-    type: type === 'text' ? 'text' : 'number',
+    type: type === 'float' || type === 'integer' ? 'number' : type,
     unit: null
   };
   return { ...data, id: getReviewMetricId(data) };
 };
 
 describe('read-only card score choices', () => {
-  it('displays numeric/text zero and clears the card choice even when the new header metric is unavailable', () => {
+  it('offers only float fields, including zero, and handles saved non-float choices as unavailable', () => {
     expect.hasAssertions();
-    const number = metric('float');
-    const text = metric('text');
-    const missing = metric('integer');
+    const number = metric('float', 'Energy');
+    const text = metric('text', 'Result code');
+    const nonFloats = [text, metric('integer', 'Atom count'), metric('link', 'Reference')];
     const item = {
       id: '10',
       label: 'v1a',
       scores: { [number.id]: { available: true, value: 0 }, [text.id]: { available: true, value: '0' } }
     };
     const store = legacy_createStore(combineReducers({ selectionReducers }), applyMiddleware(thunk));
-    store.dispatch(setReviewHeaderScore(number.id));
     const wrapper = ({ children }) => (
       <Provider store={store}>
         <ThemeProvider theme={getTheme()}>{children}</ThemeProvider>
       </Provider>
     );
-    const view = render(<ReviewScoreRow item={item} definitions={[number, text]} />, { wrapper });
-    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('0');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: text.id } });
-    expect(screen.getByRole('combobox')).toHaveValue(text.id);
-    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('0');
-    act(() => store.dispatch(setReviewHeaderScore(missing.id)));
-    expect(screen.getByRole('combobox')).toHaveValue('');
-    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('Unavailable');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: text.id } });
-    expect(screen.getByRole('combobox')).toHaveValue(text.id);
-    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('0');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } });
-    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('Unavailable');
-    view.unmount();
-    render(<ReviewScoreRow item={item} definitions={[number, text]} />, { wrapper });
-    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('Unavailable');
-    expect(store.getState().selectionReducers.review.scoreDisplay.overrides).toStrictEqual({});
-    expect(item.scores[number.id].value).toBe(0);
+    const selectors = definitions => (
+      <>
+        <ReviewScoreToolbar model={{ scoreDefinitions: definitions }} cardSizePercent={100} />
+        <ReviewScoreRow item={item} definitions={definitions} />
+      </>
+    );
+    const view = render(selectors(nonFloats), { wrapper });
+    expect(screen.getByRole('combobox', { name: 'Header score' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Score for v1a' })).toBeDisabled();
+    expect(screen.getByLabelText('Score value for v1a')).toHaveTextContent('No scores available');
+
+    view.rerender(selectors([...nonFloats, number]));
+    const header = screen.getByRole('combobox', { name: 'Header score' });
+    const card = screen.getByRole('combobox', { name: 'Score for v1a' });
+    const value = screen.getByLabelText('Score value for v1a');
+    const optionValues = select =>
+      within(select)
+        .getAllByRole('option')
+        .map(option => option.value);
+    expect(optionValues(header)).toStrictEqual([number.id]);
+    expect(optionValues(card)).toStrictEqual(['', number.id]);
+    expect(header).toHaveValue(number.id);
+    expect(value).toHaveTextContent('0');
+
+    act(() => store.dispatch(setReviewCardScore(item.id, text.id)));
+    expect(within(card).getByRole('option', { name: 'Unavailable score' })).toBeDisabled();
+    expect(value).toHaveTextContent('Unavailable');
+    fireEvent.change(card, { target: { value: '' } });
+    expect(value).toHaveTextContent('0');
+    act(() => store.dispatch(setReviewHeaderScore(text.id)));
+    expect(within(header).getByRole('option', { name: 'Unavailable score' })).toBeDisabled();
+    expect(value).toHaveTextContent('Unavailable');
+    fireEvent.change(header, { target: { value: number.id } });
+    expect(value).toHaveTextContent('0');
   });
 });

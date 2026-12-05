@@ -1,3 +1,4 @@
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import nglReducers from '../../../reducers/ngl/nglReducers';
@@ -20,7 +21,11 @@ import {
 } from './rhsReviewRetention';
 
 const observations = [1, 2, 3, 4].map(id => ({ id, cmpd: 77, code: `v${id}a`, tags_set: [] }));
-const data = buildRhsObservationData({ observations, moleculeLists: { 10: [1, { id: 2 }], 20: [2, 3, 4] } });
+const data = buildRhsObservationData({
+  observations,
+  poses: observations.map(designPose),
+  moleculeLists: { 10: [1, { id: 2 }], 20: [2, 3, 4] }
+});
 const viewConfig = buildObservationViewConfig(RHS_OBSERVATION_VIEW_CONFIG);
 const columns = getObservationColumns(viewConfig);
 const representation = { uuid: 'repr', type: 'ball+stick', params: {}, visible: true };

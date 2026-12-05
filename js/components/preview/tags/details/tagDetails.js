@@ -39,9 +39,15 @@ const useStyles = makeStyles(theme => ({
     flexDirection: 'column',
     overflow: 'auto',
     width: '100%',
-    marginTop: theme.spacing(-1),
     justifyContent: 'space-between',
     paddingTop: '5px'
+  },
+  tagActions: {
+    gap: theme.spacing(0.5),
+    '& button': {
+      paddingInline: theme.spacing(0.25),
+      letterSpacing: 'normal'
+    }
   },
   tagListWrapper: {
     overflowY: 'auto',
@@ -95,8 +101,6 @@ const useStyles = makeStyles(theme => ({
   },
   contColButton: {
     minWidth: 'fit-content',
-    paddingLeft: theme.spacing(0.5),
-    paddingRight: theme.spacing(0.5),
     paddingBottom: 1,
     paddingTop: 1,
     fontWeight: 'bold',
@@ -116,8 +120,6 @@ const useStyles = makeStyles(theme => ({
   },
   contColButtonSelected: {
     minWidth: 'fit-content',
-    paddingLeft: theme.spacing(0.5),
-    paddingRight: theme.spacing(0.5),
     paddingBottom: 1,
     paddingTop: 1,
     fontWeight: 'bold',
@@ -152,6 +154,7 @@ const TagDetails = memo(
     preTagList,
     panelLayoutItemName,
     TagDetailRowComponent = TagDetailRow,
+    itemLabelPlural = 'hits',
     TagGridRowsComponent = TagGridRows,
     tagFilteringMode,
     displayAllMolecules,
@@ -413,9 +416,7 @@ const TagDetails = memo(
         ]}
       >
         <div>
-          {/* MUI5 rowSpacing is not available in current version of MUI */}
-          {/* <Grid container item rowSpacing={1} spacing={2} style={{ paddingLeft: '70px' }}> */}
-          <Grid container item spacing={2} style={{ paddingLeft: '70px' }}>
+          <Grid container justifyContent="center" alignItems="center" className={classes.tagActions}>
             <Grid item>
               <Button
                 onClick={() => handleShowUntaggedMoleculesButton()}
@@ -424,9 +425,10 @@ const TagDetails = memo(
                 variant="text"
                 size="small"
                 data-id="showUntaggedHitsButton"
+                aria-pressed={Boolean(displayUntaggedMolecules)}
                 className={displayUntaggedMolecules ? classes.contColButtonSelected : classes.contColButton}
               >
-                Show untagged hits
+                Show untagged {itemLabelPlural}
               </Button>
             </Grid>
             <Grid item>
@@ -437,9 +439,10 @@ const TagDetails = memo(
                 variant="text"
                 size="small"
                 data-id="showAllHitsButton"
+                aria-pressed={Boolean(displayAllMolecules)}
                 className={displayAllMolecules ? classes.contColButtonSelected : classes.contColButton}
               >
-                Show all hits
+                Show all {itemLabelPlural}
               </Button>
             </Grid>
             <Grid item>
@@ -627,6 +630,7 @@ const TagDetails = memo(
                 filteredTagList.map((tag, idx) => {
                   return (
                     <TagDetailRowComponent
+                      itemLabelPlural={itemLabelPlural}
                       tag={tag}
                       moleculesToEditIds={moleculesToEditIds}
                       moleculesToEdit={moleculesToEdit}

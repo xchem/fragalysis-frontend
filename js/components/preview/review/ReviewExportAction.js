@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import { saveAs } from 'file-saver';
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
+import { api, METHOD } from '../../../utils/api';
+import { base_url } from '../../routes/constants';
 import RichTooltip from '../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { canGradeReview } from './reviewMainStatus';
@@ -9,7 +13,8 @@ const destinations = [
   {
     id: 'sdf',
     label: 'Download SDF file',
-    description: 'Download the original structures with their saved statuses and comments.'
+    description:
+      'Download the designs with their saved statuses and comments. Exporting makes each reviewed design’s latest quality status its main status.'
   },
   {
     id: 'design-db',
@@ -36,11 +41,59 @@ const useStyles = makeStyles(theme => ({
   comingSoon: { color: theme.palette.text.secondary }
 }));
 
-export const ReviewExportAction = ({ designCount }) => {
+export const ReviewExportAction = ({ targetId, designCount, onExported }) => {
   const classes = useStyles();
   const [open, setOpen] = useState(false);
+  const [sdfSelected, setSdfSelected] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef(null);
+  useEffect(() => () => request.current?.cancel(), []);
   const authenticated = canGradeReview();
-  const close = () => setOpen(false);
+  const close = () => {
+    request.current?.cancel();
+    request.current = null;
+    setOpen(false);
+    setDownloading(false);
+    setSdfSelected(false);
+    setError('');
+  };
+  const download = async () => {
+    if (!canGradeReview() || !targetId || !sdfSelected || request.current) return;
+    const source = axios.CancelToken.source();
+    request.current = source;
+    setDownloading(true);
+    setError('');
+    try {
+      const { data, headers } = await api({
+        url: `${base_url}/api/design-review-export/`,
+        method: METHOD.POST,
+        data: { target_id: targetId },
+        responseType: 'blob',
+        cancelToken: source.token
+      });
+      if (source.token.reason || !canGradeReview()) return;
+      if (/^(text\/html|application\/json)\b/i.test(data.type)) throw new Error('Expected an SDF attachment.');
+      onExported?.();
+      const filename = headers['content-disposition']?.match(/\bfilename="([^"]+)"/i)?.[1];
+      saveAs(data, filename || `design-review-${targetId}.sdf`);
+      close();
+    } catch (failure) {
+      if (!source.token.reason) {
+        const status = failure.response?.status;
+        setError(
+          status === 401 || status === 403
+            ? 'Sign in with permission to export this target.'
+            : 'Unable to download the SDF file. Please try again.'
+        );
+      }
+    } finally {
+      if (!source.token.reason) {
+        request.current = null;
+        setDownloading(false);
+      }
+    }
+  };
 
   return (
     <TooltipPathProvider absolute path="fragalysis.preview.review">
@@ -50,7 +103,7 @@ export const ReviewExportAction = ({ designCount }) => {
             <Button
               type="button"
               variant="outlined"
-              disabled={!authenticated}
+              disabled={!authenticated || !targetId}
               onClick={() => {
                 if (canGradeReview()) setOpen(true);
               }}
@@ -88,14 +141,22 @@ export const ReviewExportAction = ({ designCount }) => {
                   <label className={classes.label}>
                     <input
                       type="checkbox"
-                      disabled
-                      aria-describedby={`review-export-${id}-availability review-export-${id}-description`}
+                      disabled={id !== 'sdf' || !authenticated || downloading}
+                      checked={id === 'sdf' && sdfSelected}
+                      onChange={id === 'sdf' ? event => setSdfSelected(event.target.checked) : undefined}
+                      aria-describedby={
+                        id === 'sdf'
+                          ? 'review-export-sdf-description'
+                          : `review-export-${id}-availability review-export-${id}-description`
+                      }
                     />
                     {label}
                   </label>
-                  <span id={`review-export-${id}-availability`} className={classes.comingSoon}>
-                    Coming soon
-                  </span>
+                  {id !== 'sdf' && (
+                    <span id={`review-export-${id}-availability`} className={classes.comingSoon}>
+                      Coming soon
+                    </span>
+                  )}
                 </div>
                 <Typography id={`review-export-${id}-description`} variant="body2">
                   {description}
@@ -103,10 +164,20 @@ export const ReviewExportAction = ({ designCount }) => {
               </div>
             ))}
           </div>
+          {error && (
+            <Typography role="alert" color="error">
+              {error}
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button type="button" variant="contained" disabled>
-            Export
+          <Button
+            type="button"
+            variant="contained"
+            disabled={!authenticated || !targetId || !sdfSelected || downloading}
+            onClick={download}
+          >
+            {downloading ? 'Downloading…' : 'Export'}
           </Button>
           <RichTooltip path="exportCancel">
             <Button type="button" onClick={close} autoFocus>

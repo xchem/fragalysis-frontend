@@ -73,13 +73,14 @@ export const buildRhsObservationData = ({ observations = [], poses = [], molecul
       (tag.site_observations || []).forEach(include);
     });
 
+  const findObservation = id => allById.get(observationKey(id)) || rhsById.get(observationKey(id));
   const resolvedPoses = poses.map(pose => {
     let associatedObs = pose.associatedObs?.length
       ? pose.associatedObs
-      : (pose.site_observations || []).map(id => allById.get(observationKey(id))).filter(Boolean);
+      : (pose.site_observations || []).map(findObservation).filter(Boolean);
     if (!associatedObs.length && pose.main_site_observation !== null && pose.main_site_observation !== undefined) {
       associatedObs = [
-        allById.get(observationKey(pose.main_site_observation)) || {
+        findObservation(pose.main_site_observation) || {
           id: pose.main_site_observation,
           code: pose.code || pose.display_name,
           cmpd: pose.compound,
@@ -90,14 +91,6 @@ export const buildRhsObservationData = ({ observations = [], poses = [], molecul
     }
     associatedObs.forEach(include);
     return { ...pose, associatedObs, site_observations: pose.site_observations || associatedObs.map(obs => obs.id) };
-  });
-  const covered = new Set(resolvedPoses.flatMap(pose => (pose.associatedObs || []).map(observationKey)));
-  rhsById.forEach((observation, key) => {
-    if (covered.has(key)) return;
-    resolvedPoses.push({
-      ...createObservationPose({ id: `rhs-observation-${key}`, canon_site: null }, observation),
-      id: `rhs-observation-${key}`
-    });
   });
   return {
     observations: [...rhsById.values()],

@@ -3,7 +3,7 @@ import { makeStyles, useTheme } from '../../../ui/styles';
 import { ReviewCard, REVIEW_CARD_HEIGHT, REVIEW_CARD_WIDTH } from './ReviewCard';
 import { useReview } from './ReviewContext';
 
-const OVERSCAN_ROWS = 1;
+const OVERSCAN_ROWS = 3;
 const useStyles = makeStyles({
   viewport: {
     flex: '1 1 auto',

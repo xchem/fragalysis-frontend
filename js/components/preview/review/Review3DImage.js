@@ -5,6 +5,7 @@ import { makeStyles } from '../../../ui/styles';
 import { createReviewCardFrame } from '../../moorhenView/card/createReviewCardFrame';
 import { describeCardScene, loadCardLigands, scheduleCardStartup } from './reviewCardScene';
 import { CardEventMaps } from './ReviewEventMap';
+import { useCardView } from './ReviewCardView';
 
 const useStyles = makeStyles({
   root: { position: 'relative', flex: '1 1 0', minHeight: 0, background: '#000' },
@@ -25,6 +26,7 @@ const useStyles = makeStyles({
 
 function CardScene({ description, camera, inspirations, retry }) {
   const classes = useStyles();
+  const { setLigandScene, savedHiddenIds } = useCardView();
   const slot = useRef(null);
   const [status, setStatus] = useState({ loading: true, text: 'Loading 3D ligands…' });
   useLayoutEffect(() => {
@@ -34,6 +36,7 @@ function CardScene({ description, camera, inspirations, retry }) {
     let close, release, timer, detachCamera;
     const dispose = () => {
       request.abort();
+      setLigandScene(previous => (previous?.signal === signal ? null : previous));
       clearTimeout(timer);
       detachCamera?.();
       Promise.resolve(close?.())
@@ -56,6 +59,13 @@ function CardScene({ description, camera, inspirations, retry }) {
           onError: fail,
           onReady: async viewer => {
             const { displayed, missing } = await loadCardLigands(viewer, scene, signal);
+            const names = new Set(displayed.map(ligand => ligand.name));
+            await Promise.all(
+              savedHiddenIds()
+                .map(id => 'inspiration-' + id)
+                .filter(name => names.has(name))
+                .map(name => viewer.setNamedObjectVisibility(name, false))
+            );
             while (!signal.aborted) {
               const canvas = viewer.getRendererElement();
               if (canvas?.clientWidth && canvas.clientHeight && canvas.width && canvas.height) break;
@@ -72,6 +82,7 @@ function CardScene({ description, camera, inspirations, retry }) {
             }
             if (signal.aborted) return;
             detachCamera = camera.attach(viewer, slot.current);
+            setLigandScene({ viewer, signal, names });
             clearTimeout(timer);
             setStatus({ viewer, text: missing.length ? 'Unavailable inspirations: ' + missing.join(', ') : '' });
             done();
@@ -85,7 +96,7 @@ function CardScene({ description, camera, inspirations, retry }) {
       cancelWaiting();
       if (!signal.aborted) dispose();
     };
-  }, [description, camera]);
+  }, [description, camera, savedHiddenIds, setLigandScene]);
   return (
     <>
       <div ref={slot} className={classes.slot} style={{ pointerEvents: status.loading ? 'none' : undefined }} />

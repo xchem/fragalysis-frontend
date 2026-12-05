@@ -25,6 +25,9 @@
         "viewerUnavailable": "The 3D viewer is not ready",
         "centerOn": "Center on",
         "centerUnavailable": "Display the ligand and wait for it to finish rendering before using Center on",
+        "cardLigandUnavailable": "This inspiration is unavailable until its 3D structure loads in this card",
+        "hideCardLigand": "Hide this inspiration in the card",
+        "showCardLigand": "Show this inspiration in the card",
         "details": "Open details for {{label}}",
         "headerScore": "Choose the score shown on every card. Changing it clears individual score selections",
         "cardScore": "Choose a read-only score for this card, or Use header score to remove its override. This does not change sorting",
@@ -38,9 +41,9 @@
         "setGrade": "Select {{colour}} as your personal grade for {{label}}. Save comment submits your grade and comment together.",
         "gradeLogin": "Log in to add your personal grade and comment. Quality summaries remain available.",
         "mainStatusFilter": "Filter both design lists by {{grade}} main status. Selecting several colours includes any of them; clearing every colour removes this filter. Displayed designs stay in Review",
-        "exportPreview": "Preview export options for all designs in this target",
-        "exportLogin": "Log in to preview export options for this target",
-        "exportCancel": "Close the export preview"
+        "exportPreview": "Export all designs in this target",
+        "exportLogin": "Log in to export designs from this target",
+        "exportCancel": "Close the export dialog"
       },
       "downloadStructures": {
         "copyJson": {

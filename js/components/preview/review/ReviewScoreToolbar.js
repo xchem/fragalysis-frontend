@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Button, Checkbox, FormControlLabel, Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
-import { reviewMetricOptions } from './reviewOrdering';
+import { reviewScoreDisplayOptions } from './reviewOrdering';
 import { getHeaderReviewMetric } from './ReviewScoreRow';
 import { setReviewHeaderScore } from './reviewScoreSettings';
 import RichTooltip from '../../tooltip/RichTooltip';
@@ -30,7 +30,7 @@ export const ReviewScoreToolbar = ({ model, ordering, disabled, cardSizePercent 
   const classes = useStyles();
   const dispatch = useDispatch();
   const saved = useSelector(state => state.selectionReducers.review?.scoreDisplay?.headerMetric);
-  const metrics = useMemo(() => reviewMetricOptions(model.scoreDefinitions), [model.scoreDefinitions]);
+  const metrics = useMemo(() => reviewScoreDisplayOptions(model.scoreDefinitions), [model.scoreDefinitions]);
   const metric = getHeaderReviewMetric(metrics, saved);
   return (
     <>

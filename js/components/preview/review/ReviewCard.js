@@ -21,7 +21,6 @@ const useStyles = makeStyles(theme => ({
   },
   image: {
     position: 'relative',
-    height: 180,
     flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
@@ -55,7 +54,7 @@ const useStyles = makeStyles(theme => ({
   details: { flex: '1 1 auto', minHeight: 0, overflow: 'auto' }
 }));
 
-export const ReviewCard = ({ label, heading, image, actions, details, position, total }) => {
+export const ReviewCard = ({ label, heading, image, actions, details, position, total, expandedImage = false }) => {
   const classes = useStyles();
   return (
     <article role="listitem" aria-label={label} aria-posinset={position} aria-setsize={total} className={classes.root}>
@@ -65,11 +64,17 @@ export const ReviewCard = ({ label, heading, image, actions, details, position, 
         </Typography>
         {heading}
       </div>
-      <div className={classes.image}>
+      <div className={classes.image} style={expandedImage ? { flex: '1 1 0', minHeight: 0 } : { height: 180 }}>
         {image}
         {actions && <div className={classes.actions}>{actions}</div>}
       </div>
-      <div className={classes.details} role="region" aria-label={`Review details for ${label}`} tabIndex={0}>
+      <div
+        className={classes.details}
+        style={expandedImage ? { flex: 'none' } : undefined}
+        role="region"
+        aria-label={`Review details for ${label}`}
+        tabIndex={0}
+      >
         {details}
       </div>
     </article>

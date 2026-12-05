@@ -347,6 +347,25 @@ Preserve logical result order independently of the mounted window.
   this follow-up; the prior production build/assets and full-suite results above were not rerun. Checkpoints 4-12 remain
   unstarted, and user acceptance remains separate from these agent checks.
 
+#### Three extra card rows on each side (2026-12-03)
+
+The user requested three rows above and three below the visible Design Review cards. The grid now mounts this range
+and clips it at either end of the filtered result. The buffer counts whole rows at the current card size and column count.
+2D thumbnails can therefore start preparing earlier as the user scrolls. A 3D card still waits until it enters the
+viewport before starting its viewer. [Grid](../js/components/preview/review/ReviewGrid.js) · [Grid tests](../js/components/preview/review/ReviewGrid.test.js)
+
+- **PASS, automated.** `corepack yarn test:ci --runTestsByPath` ran the ReviewGrid, RhsReviewPanel, Review3DImage,
+  ReviewInteractionImage and MoleculeReviewImage suites. All 21 tests passed. In the 10,000-card single-column fixture,
+  the grid mounted cards 0–3 at the top, 43–50 with rows 46 and 47 partially visible, and 9996–9999 at the bottom.
+  At 50% scale with three columns, the mid-list check mounted cards 51–74.
+- **PASS, source checks.** Targeted ESLint on the grid and its test passed.
+- **PASS, production build and assets.** `corepack yarn build` validated the Django stats for one main chunk, with
+  the existing asset and entrypoint size warnings. `corepack yarn verify:moorhen-assets` verified all 262 files.
+- **NOT RUN, live scrolling.** Chrome could not connect to the local Django Preview on port 8080. User acceptance is pending.
+
+**Manual check.** Open a long Design Review list. Scroll several rows down and back up, then change the card size and
+scroll to the final card. Check that thumbnails follow the scroll and the last row is reachable at both sizes.
+
 ### 4. One complete filter/sort result for the navigator and panel
 
 **Deliverable:** connect the full RHS pipeline, including column text/numeric, molecule/substructure/coordinate filters,

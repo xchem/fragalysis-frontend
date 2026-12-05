@@ -256,8 +256,9 @@ transfers.
   categories are business rules in `tagUtils.js`; do not make them editable as a generic UX improvement.
 - Single-observation priority-tag behaviour is explicitly disabled (`isSingleObs = false`) on request. Preserve it
   unless product requirements change.
-- RHS pose construction tolerates orphan poses with no matching observation. It also creates synthetic RHS poses from
-  RHS-visible tags when the backend has no pose for their observations; IDs such as `rhs-tag-<tag id>` are expected.
+- Use backend poses for RHS designs. Tags and dataset membership do not create poses for unposed observations.
+  Keep orphan backend poses loadable and retain per-observation rows for existing grouped poses. The RHS Observations
+  dialog omits Set main observation, Manage poses and Change XCA tags.
 - Computed-inspiration filtering prefers explicit `additional_info.computed_set(s)` but accepts legacy synthetic tag IDs
   of the form `rhs-<number>`. It prefers the main observation's inspirations over pose-level fallback data.
 - LHS activity columns are currently not dispatched because assay columns and RHS score columns are mixed. The

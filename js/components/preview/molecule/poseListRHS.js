@@ -1,9 +1,8 @@
 /**
  * Created by abradley on 14/03/2018.
  */
-import React, { memo, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { memo, useMemo, useCallback, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { createUuid } from '../../../utils/uuid';
 import { VIEWER_ENGINE } from '../../../config/viewer';
 import { colourList } from './utils/color';
 import {
@@ -30,7 +29,7 @@ import {
   selectAllVisibleObservations,
   searchForObservations
 } from './redux/dispatchActions';
-import { getRHSCompoundsList, selectAllMoleculeList, selectJoinedMoleculeListRHS } from './redux/selectors';
+import { selectAllMoleculeList, selectJoinedMoleculeListRHS } from './redux/selectors';
 import {
   setMolListToEdit,
   setNextXMolecules,
@@ -56,9 +55,8 @@ import {
 import { initializeFilter } from '../../../reducers/selection/dispatchActions';
 import { setSortDialogOpen, setSearchStringOfHitNavigator } from './redux/actions';
 import { getMoleculeForId } from '../tags/redux/dispatchActions';
-import { setRHSCompoundsList, updateRHSCompound } from '../../../reducers/api/actions';
+import { updateRHSCompound } from '../../../reducers/api/actions';
 import { PoseList } from './poseList';
-import { persistedObservationPoseOperations } from './observationDialogPoseOperations';
 import { ObservationInspirationDialog } from './observationInspirationDialog';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { MOL_REPRESENTATION } from '../../nglView/constants';
@@ -178,7 +176,6 @@ export const PoseListRHS = memo(({ expandHandler }) => {
   // RHS-specific dataset state
   const rhsObservationData = useSelector(selectRhsObservationData);
   const currentMoleculeList = rhsObservationData.datasetObservations;
-  const rhsCompoundsList = useSelector(state => getRHSCompoundsList(state));
   const rhsPosesByObservation = rhsObservationData.poses;
   const observationResult = useRhsObservationResult();
   const sortingConfig = observationResult.ordering;
@@ -218,38 +215,6 @@ export const PoseListRHS = memo(({ expandHandler }) => {
   const proteinsHasLoaded = useSelector(state => state.nglReducers.proteinsHasLoaded);
   const searchSettings = useSelector(state => state.selectionReducers.searchSettings);
   const rhsPoseNavigationConfig = useSelector(state => state.selectionReducers.rhsPoseNavigationConfig);
-
-  // When rhs_compounds_list is empty but the dataset molecule list is not, generate virtual poses.
-  // This is a fallback for when poses were not populated by loadMoleculesAndTagsNew.
-  useEffect(() => {
-    if (!rhsCompoundsList || rhsCompoundsList.length === 0) {
-      const generatedPoses = [];
-      if (currentMoleculeList?.length > 0) {
-        currentMoleculeList.forEach(m => {
-          const observation = allMoleculesList?.find(mol => mol.id === m.id) || m;
-          if (observation) {
-            generatedPoses.push({
-              id: createUuid(),
-              display_name: m.name,
-              canon_site: null,
-              compound: observation.cmpd,
-              main_site_observation: observation.id,
-              site_observations: [observation.id],
-              main_site_observation_cmpd_code: observation.cmpd_code,
-              smiles: observation.smiles,
-              code: observation.code,
-              canonSiteConf: observation.canon_site_conf,
-              canonSite: null,
-              associatedObs: [{ ...observation }]
-            });
-          }
-        });
-        if (generatedPoses.length > 0) {
-          dispatch(setRHSCompoundsList(generatedPoses));
-        }
-      }
-    }
-  }, [rhsCompoundsList, currentMoleculeList, allMoleculesList, dispatch]);
 
   // Apply RHS tag rules to the full RHS observation universe, across datasets.
   const getJoinedMoleculeList = useSelector(selectJoinedMoleculeListRHS);
@@ -500,7 +465,6 @@ export const PoseListRHS = memo(({ expandHandler }) => {
         isTagEditorForCurrentSide={isTagEditorForCurrentSide}
         handlers={handlers}
         instanceConfig={instanceConfig}
-        poseOperations={persistedObservationPoseOperations}
         expandHandler={expandHandler}
         navigatorTitle="Design navigator"
         RowDialog={RhsInspirationDialog}

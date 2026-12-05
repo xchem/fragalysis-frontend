@@ -17,6 +17,14 @@ export function ReviewCardViewProvider({ id, children }) {
       (state.selectionReducers.review?.diagramMembers?.[id] != null ? 'Interactions' : '2D')
   );
   const camera = useMemo(() => bindCardCamera(store, id, revision, target), [store, id, revision, target]);
+  const [ligandScene, setLigandScene] = useState(null);
+  const savedHiddenIds = useCallback(
+    () => store.getState().selectionReducers.review?.cardViews?.[id]?.hiddenInspirationIds || [],
+    [store, id]
+  );
+  const hiddenInspirationIds = useSelector(
+    state => state.selectionReducers.review?.cardViews?.[id]?.hiddenInspirationIds
+  );
   const savedMaps = () => store.getState().selectionReducers.review?.cardViews?.[id]?.enabledMapIds || [];
   const [mapRequests, setMapRequests] = useState(() =>
     Object.fromEntries(savedMaps().map(mapId => [mapId, { enabled: true }]))
@@ -24,6 +32,13 @@ export function ReviewCardViewProvider({ id, children }) {
   const [mapStatus, setMapStatus] = useState({});
   const update = settings => store.dispatch({ type: UPDATE_REVIEW_CARD, id, revision, settings });
   const selectMode = mode => update({ mode });
+  const setInspirationVisible = async (memberId, visible) => {
+    if (!ligandScene || ligandScene.signal.aborted) return;
+    await ligandScene.viewer.setNamedObjectVisibility('inspiration-' + memberId, visible);
+    if (ligandScene.signal.aborted) return;
+    const hidden = savedHiddenIds();
+    update({ hiddenInspirationIds: visible ? hidden.filter(id => id !== memberId) : [...hidden, memberId] });
+  };
   const requestMap = (mapId, enabled) => {
     const ids = savedMaps();
     update({ enabledMapIds: enabled ? [...ids, mapId] : ids.filter(previous => previous !== mapId) });
@@ -40,7 +55,21 @@ export function ReviewCardViewProvider({ id, children }) {
   }, []);
   return (
     <CardView.Provider
-      value={{ camera, mode, in3D: mode === '3D', selectMode, mapRequests, requestMap, mapStatus, reportMap }}
+      value={{
+        camera,
+        mode,
+        in3D: mode === '3D',
+        selectMode,
+        mapRequests,
+        requestMap,
+        mapStatus,
+        reportMap,
+        ligandScene,
+        setLigandScene,
+        hiddenInspirationIds,
+        savedHiddenIds,
+        setInspirationVisible
+      }}
     >
       {children}
     </CardView.Provider>
@@ -50,7 +79,7 @@ export function ReviewCardViewProvider({ id, children }) {
 export function RhsReviewCard({ id, ...props }) {
   return (
     <ReviewCardViewProvider id={id}>
-      <ReviewCard {...props} />
+      <CardView.Consumer>{({ in3D }) => <ReviewCard {...props} expandedImage={in3D} />}</CardView.Consumer>
     </ReviewCardViewProvider>
   );
 }

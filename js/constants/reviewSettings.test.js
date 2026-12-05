@@ -39,7 +39,13 @@ describe('review snapshot settings', () => {
       review: {
         ...state.selectionReducers.review,
         cardViews: {
-          7: { mode: '3D', enabledMapIds: [2, '2', null, 3, native], camera: { ...camera, native }, native },
+          7: {
+            mode: '3D',
+            enabledMapIds: [2, '2', null, 3, native],
+            hiddenInspirationIds: [2, '2', native],
+            camera: { ...camera, native },
+            native
+          },
           8: { mode: '2D', camera: { ...camera, origin: [0, NaN, 3] } },
           9: { mode: 'unknown', camera: { ...camera, zoom: 0 } },
           10: { camera: { ...camera, quat4: [0, 0, 0, 0] } }
@@ -48,7 +54,7 @@ describe('review snapshot settings', () => {
     };
     const saved = createSnapshotStateForSaving(state);
     expect(saved.selectionReducers.review.cardViews).toStrictEqual({
-      7: { mode: '3D', enabledMapIds: ['2', '3'], camera },
+      7: { mode: '3D', enabledMapIds: ['2', '3'], hiddenInspirationIds: ['2'], camera },
       8: { mode: '2D' }
     });
     expect(rootReducer(undefined, setEntireState(saved)).selectionReducers.review.cardViews).toStrictEqual(

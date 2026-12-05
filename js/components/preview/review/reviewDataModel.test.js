@@ -1,4 +1,5 @@
 import { buildRhsObservationData } from '../molecule/utils/rhsObservations';
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import { resolveRhsReviewGroup } from './rhsReviewInspirations';
 import { buildReviewDataModel, createReviewDataSelector, getReviewScore } from './reviewDataModel';
 
@@ -191,7 +192,7 @@ describe('shared Review card data', () => {
     );
   });
 
-  it('supports dataset-only, synthetic/orphan and legacy pose inspiration data', () => {
+  it('supports backend poses with dataset-only observations, orphan poses and legacy inspiration data', () => {
     expect.hasAssertions();
     const input = source();
     input.poses.push({
@@ -203,6 +204,7 @@ describe('shared Review card data', () => {
       computed_inspirations: [11]
     });
     input.moleculeLists[9] = [{ id: 3, code: 'dataset-only', cmpd: 3, numerical_scores: { Other: -2 } }];
+    input.poses.push(designPose(input.moleculeLists[9][0]));
     const model = modelFor(input);
     expect(model.byId.get('99')).toMatchObject({
       label: 'v99',

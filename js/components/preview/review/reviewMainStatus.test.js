@@ -11,6 +11,7 @@ import apiReducers from '../../../reducers/api/apiReducers';
 import { ToastContext } from '../../toast';
 import { QualityStatusWrapper } from '../molecule/moleculeView/qualityStatus/QualityStatusWrapper';
 import { getQualityStatuses } from '../molecule/moleculeView/qualityStatus/api/api';
+import { refreshQualityStatuses } from '../molecule/moleculeView/qualityStatus/api/apiActions';
 import { ReviewCard } from './ReviewCard';
 import { ReviewStatusControls } from './ReviewStatusControls';
 import { ReviewComments } from './ReviewComments';
@@ -345,6 +346,25 @@ describe('personal grades and comments on Review cards', () => {
     render(setup(records).page(true));
     expect(light('red')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Quality status for v1a: GOOD' })).toBeInTheDocument();
+  });
+
+  it('shows the promoted main status after export even when an older poll finishes last', async () => {
+    expect.hasAssertions();
+    const shared = record({ id: 50 });
+    const review = personal({ id: 51 });
+    const test = setup([review, shared]);
+    render(test.page(true));
+    const poll = deferred();
+    api.mockReturnValueOnce(poll.promise).mockResolvedValueOnce({
+      data: { results: [{ ...review, main_status: true }, { ...shared, main_status: false }], next: null }
+    });
+    const pending = test.store.dispatch(refreshQualityStatuses());
+    await act(async () => {
+      await test.store.dispatch(refreshQualityStatuses());
+      poll.resolve({ data: { results: [review, shared], next: null } });
+      await pending;
+    });
+    expect(screen.getByRole('button', { name: 'Quality status for v1a: BAD' })).toBeVisible();
   });
 
   it('reads all history pages on demand and identifies the current shared entry separately from older records', async () => {

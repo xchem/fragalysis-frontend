@@ -1497,6 +1497,11 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     return this.createRepresentation(component, representation, parameters);
   }
 
+  async setNamedObjectVisibility(name, visible) {
+    this.assertActive();
+    return this.runObjectOperation(name, () => super.setNamedObjectVisibility(name, visible));
+  }
+
   async setVisibility(renderable, visible) {
     const representation = renderable?.parentObject ? renderable : null;
     const object = representation?.parentObject || renderable;

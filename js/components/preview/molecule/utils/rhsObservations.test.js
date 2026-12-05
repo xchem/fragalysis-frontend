@@ -1,3 +1,4 @@
+import { designPose } from './fixtures/designPose';
 import {
   buildRhsObservationData,
   createRhsReviewItems,
@@ -30,7 +31,12 @@ const pose = {
 };
 const source = () => ({
   observations: [first, second, untagged, tagOnly, lhs],
-  poses: [pose, { ...pose, id: `${pose.id}-1`, parent_pose_id: pose.id, associatedObs: [first] }],
+  poses: [
+    pose,
+    { ...pose, id: `${pose.id}-1`, parent_pose_id: pose.id, associatedObs: [first] },
+    designPose(untagged),
+    designPose(tagOnly)
+  ],
   moleculeLists: { 11: [first, second], 22: [2, untagged, second] },
   tags
 });
@@ -65,12 +71,23 @@ describe('rhs observation data across datasets', () => {
       pose: { id: 'rhs-tag-10-1', parent_pose_id: 'rhs-tag-10' }
     });
     expect(items.find(item => item.id === '2').datasetIds).toStrictEqual(['11', '22']);
-    expect(items.find(item => item.id === '3').pose.id).toBe('rhs-observation-3');
+    expect(items.find(item => item.id === '3').pose.id).toBe(1003);
     expect(data.datasetObservations.map(item => item.id)).toStrictEqual([1, 2, 3]);
     expect(JSON.stringify(input)).toBe(before);
     expect(
       createRhsReviewItems(buildRhsObservationData(input).poses, data.datasetIdsByObservation).map(item => item.id)
     ).toStrictEqual(items.map(item => item.id));
+  });
+
+  it('only yields a navigator row and Review card for a design with a backend pose', () => {
+    expect.hasAssertions();
+    const input = { ...source(), poses: [] };
+    expect(buildRhsObservationData(input).poses).toStrictEqual([]);
+    const data = buildRhsObservationData({ ...input, poses: [designPose(first)] });
+    expect(data.poses.map(item => item.id)).toStrictEqual([1001]);
+    expect(createRhsReviewItems(data.poses, data.datasetIdsByObservation)).toMatchObject([
+      { id: '1', pose: { id: 1001 }, datasetIds: ['11'] }
+    ]);
   });
 
   it('keeps an orphan observation identity and recovers pose associations from downloaded observations', () => {
@@ -88,7 +105,11 @@ describe('rhs observation data across datasets', () => {
     expect(items[0]).toMatchObject({ label: 'v91d', observation: { id: 99, tags_set: [] } });
     expect(items[1].observation).toBe(first);
     const design = { ...first, code: 'uploaded-design-set', virtual_name: 'v91d' };
-    const virtualData = buildRhsObservationData({ observations: [design], moleculeLists: { 11: [design] } });
+    const virtualData = buildRhsObservationData({
+      observations: [design],
+      poses: [designPose(design)],
+      moleculeLists: { 11: [design] }
+    });
     expect(createRhsReviewItems(virtualData.poses, virtualData.datasetIdsByObservation)[0].label).toBe('v91d');
   });
 

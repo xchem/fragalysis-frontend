@@ -2,6 +2,7 @@ import React from 'react';
 import { Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
 import { ReviewInspirations } from './ReviewInspirations';
+import { useCardView } from './ReviewCardView';
 import { ReviewStatusControls } from './ReviewStatusControls';
 import { ReviewScoreRow } from './ReviewScoreRow';
 import { ReviewComments } from './ReviewComments';
@@ -14,8 +15,9 @@ const useStyles = makeStyles({
 
 export const ReviewCardDetails = ({ item, scoreDefinitions }) => {
   const classes = useStyles();
+  const in3D = useCardView()?.in3D;
   return (
-    <div className={classes.root}>
+    <div className={classes.root} style={in3D ? { gap: 4 } : undefined}>
       <ReviewInspirations item={item} />
       <div className={classes.row}>
         <Typography className={classes.label}>Score</Typography>

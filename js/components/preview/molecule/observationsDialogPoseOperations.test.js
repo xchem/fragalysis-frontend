@@ -32,7 +32,7 @@ const makePose = (id, name, observations) => ({
   associatedObs: observations
 });
 
-function openDialog(owner, { selected = 2, single = false, poseLinks = {}, parentId = 10, editor = false } = {}) {
+function openDialog(owner, { selected = 2, single = false, poseLinks = {}, grouped = true, editor = false } = {}) {
   const initial = rootReducer(undefined, { type: '@@init' });
   const observationPoses = { 1: 10, 2: 10, 3: 20, ...poseLinks };
   const observations = [1, 2, 3].map(id => ({
@@ -47,10 +47,11 @@ function openDialog(owner, { selected = 2, single = false, poseLinks = {}, paren
   const destination = makePose(20, 'persisted destination', [observations[2]]);
   // Separate records make accidental writes to an identically numbered RHS parent observable.
   const parent = makePose(
-    parentId,
+    grouped ? 10 : 70,
     'design parent',
-    observations.slice(0, 2).map(obs => ({
+    (grouped ? observations.slice(0, 2) : [observations[1]]).map(obs => ({
       ...obs,
+      pose: grouped ? obs.pose : 70,
       tags_set: [...obs.tags_set]
     }))
   );
@@ -153,10 +154,10 @@ describe('navigator pose operations', () => {
   });
   /* eslint-enable jest/no-hooks */
 
-  describe.each(['lhs', 'rhs'])('%s Observations dialog', owner => {
+  describe('hit Observations dialog', () => {
     it('sets main on the persisted pose of the selected observation', async () => {
       expect.hasAssertions();
-      const { store, pose, parent, toast, row } = openDialog(owner);
+      const { store, pose, parent, toast, row } = openDialog('lhs');
       expect(store.getState().selectionReducers.poseIdForObservationsDialog).toBe(row.id);
       const setMain = screen.getByRole('button', { name: 'Set main observation' });
       expect(setMain).toBeEnabled();
@@ -176,8 +177,8 @@ describe('navigator pose operations', () => {
 
     it.each([null, 999])('disables set main when the selected pose link %p cannot be resolved', poseLink => {
       expect.hasAssertions();
-      const { pose, parent } = openDialog(owner, { poseLinks: { 2: poseLink }, parentId: 'rhs-tag-70' });
-      expect(screen.queryAllByText(/^move selection to /)).toHaveLength(owner === 'lhs' ? 1 : 0);
+      const { pose, parent } = openDialog('lhs', { poseLinks: { 2: poseLink } });
+      expect(screen.queryAllByText(/^move selection to /)).toHaveLength(1);
       const setMain = screen.getByRole('button', { name: 'Set main observation' });
       expect(setMain).toBeDisabled();
       fireEvent.click(setMain);
@@ -188,7 +189,7 @@ describe('navigator pose operations', () => {
 
     it('removes the subset locally and patches only the compatible destination', async () => {
       expect.hasAssertions();
-      const { pose, store, parent, toast } = openDialog(owner);
+      const { pose, store, parent, toast } = openDialog('lhs');
       fireEvent.click(screen.getByText('move selection to persisted destination'));
       await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
       expect(writes()).toStrictEqual([
@@ -207,7 +208,7 @@ describe('navigator pose operations', () => {
 
     it('creates a pose from the selection using the canonical site of the persisted source', async () => {
       expect.hasAssertions();
-      const { pose, store, toast } = openDialog(owner);
+      const { pose, store, toast } = openDialog('lhs');
       fireEvent.click(screen.getByText('new pose from selection'));
       await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
       expect(writes()).toStrictEqual([
@@ -231,7 +232,7 @@ describe('navigator pose operations', () => {
 
     it('closes and clears the dialog when moving the last observation', async () => {
       expect.hasAssertions();
-      const { pose, store, toast } = openDialog(owner, { single: true });
+      const { pose, store, toast } = openDialog('lhs', { single: true });
       fireEvent.click(screen.getByText('move selection to persisted destination'));
       await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
       expect(pose(10)).toBeUndefined();
@@ -244,7 +245,7 @@ describe('navigator pose operations', () => {
 
     it('reports a rejected move after the local source removal', async () => {
       expect.hasAssertions();
-      const { pose, toast } = openDialog(owner);
+      const { pose, toast } = openDialog('lhs');
       api.mockRejectedValueOnce({ response: { data: { site_observations: ['Rejected'] } } });
       fireEvent.click(screen.getByText('move selection to persisted destination'));
       await waitFor(() =>
@@ -258,7 +259,7 @@ describe('navigator pose operations', () => {
 
     it('untags then retags the selected member and leaves the sibling in its old XCA group', async () => {
       expect.hasAssertions();
-      const { pose, store, parent, toast } = openDialog(owner, { selected: 1 });
+      const { pose, store, parent, toast } = openDialog('lhs', { selected: 1 });
       fireEvent.click(screen.getByText('new XCA'));
       await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
       expect(
@@ -268,13 +269,25 @@ describe('navigator pose operations', () => {
         ['PUT', 'siteobservation_tag/82/', [1]]
       ]);
       expect(pose(10).associatedObs.map(obs => obs.tags_set)).toStrictEqual([[82], [81]]);
-      // The split row keeps its original tag array until its parent is refreshed.
-      expect(store.getState().selectionReducers.observationsForLHSCmp[0].tags_set).toStrictEqual(
-        owner === 'rhs' ? [81, 82] : [82]
-      );
+      expect(store.getState().selectionReducers.observationsForLHSCmp[0].tags_set).toStrictEqual([82]);
       expect(store.getState().apiReducers.rhs_compounds_list[0]).toBe(parent);
     });
+  });
 
+  it('keeps selection and display controls and omits the management footer for a signed-in design', () => {
+    expect.hasAssertions();
+    const { store, row } = openDialog('rhs', { grouped: false });
+    expect(store.getState().selectionReducers.poseIdForObservationsDialog).toBe(row.id);
+    expect(screen.getByRole('button', { name: /^unselect all$/i })).toBeInTheDocument();
+    expect(document.getElementById('observations-all-ligands')).toBeInTheDocument();
+    expect(screen.queryByText('Set main observation')).toBeNull();
+    expect(screen.queryByText('Manage poses')).toBeNull();
+    expect(screen.queryByText('Change XCA tags')).toBeNull();
+    expect(screen.queryByText('new pose from selection')).toBeNull();
+    expect(writes()).toStrictEqual([]);
+  });
+
+  describe.each(['lhs', 'rhs'])('%s Observations dialog', owner => {
     it('routes a nested tag edit through its owner and retains the sibling', async () => {
       expect.hasAssertions();
       const { store, pose } = openDialog(owner, { editor: true });

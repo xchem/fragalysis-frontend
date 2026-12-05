@@ -40,7 +40,7 @@ const load = async ({ observations = [], tags = [], poses = [], identifiers = []
 };
 
 describe('preview target preparation', () => {
-  it('preserves strict IDs, observation order, owned arrays, orphan poses and RHS tag fallback', async () => {
+  it('preserves strict IDs, observation order, owned arrays, orphan poses and backend RHS pose IDs', async () => {
     expect.hasAssertions();
     const observations = [
       { id: 2, code: 'b', cmpd: 10, smiles: 'second', experiment: 1, ligand_mol_file: 'unused' },
@@ -90,8 +90,8 @@ describe('preview target preparation', () => {
     expect(result.lhs[0].smiles).toBe('first');
     expect(result.lhs[0].activityData).toStrictEqual([...activities, activities[2]]);
     expect(result.lhs[1].associatedObs).toStrictEqual([]);
-    expect(result.rhs.map(item => item.id)).toStrictEqual(['rhs-tag-10', 21]);
-    expect(result.rhs[0].site_observations).toStrictEqual([3, 4]);
+    expect(result.rhs.map(item => item.id)).toStrictEqual([21]);
+    expect(result.rhs[0].associatedObs).toStrictEqual([third]);
     expect(result.tags.map(item => item.id)).toStrictEqual([7, 9, 10, 11, 12, 8]);
   });
 

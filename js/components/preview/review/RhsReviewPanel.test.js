@@ -1,3 +1,4 @@
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
@@ -43,7 +44,7 @@ describe('rhs review observation cards', () => {
     const api = {
       target_on: 1,
       all_mol_lists: observations,
-      rhs_compounds_list: [],
+      rhs_compounds_list: observations.map(designPose),
       tagList: tags,
       categoryList: [],
       noTagsReceived: false,

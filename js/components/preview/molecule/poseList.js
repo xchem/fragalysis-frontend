@@ -364,6 +364,7 @@ export const PoseList = memo(
   }) => {
     const dispatch = useDispatch();
     const classes = useStyles();
+    const itemLabelPlural = viewConfig?.itemLabelPlural || 'hits';
     let match = useRouteMatch();
     let target = match && match.params && extractTargetFromURLParam(match.params[0]);
 
@@ -1411,7 +1412,7 @@ export const PoseList = memo(
                     }}
                     disabled={false}
                   >
-                    {selectAllHitsPressed ? 'Unselect all hits' : 'Select all hits'}
+                    {selectAllHitsPressed ? 'Unselect' : 'Select'} all {itemLabelPlural}
                   </Button>
                 </Grid>
               </RichTooltip>
@@ -1431,7 +1432,7 @@ export const PoseList = memo(
                     }}
                     disabled={false}
                   >
-                    Unselect displayed hits
+                    Unselect displayed {itemLabelPlural}
                   </Button>
                 </Grid>
               </RichTooltip>
@@ -1450,7 +1451,7 @@ export const PoseList = memo(
                     }}
                     disabled={false}
                   >
-                    Select displayed hits
+                    Select displayed {itemLabelPlural}
                   </Button>
                 </Grid>
               </RichTooltip>

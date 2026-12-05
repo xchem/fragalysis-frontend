@@ -1,28 +1,18 @@
-import React, { memo, useCallback, useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { useDispatch } from 'react-redux';
-import { getQualityStatuses } from './api/api';
-import { setQualityStatusesAction } from './api/apiActions';
+import { refreshQualityStatuses } from './api/apiActions';
 
 export const QualityStatusService = memo(() => {
   const dispatch = useDispatch();
 
-  const fetchServicesStatus = useCallback(async () => {
-    const temp = await getQualityStatuses();
-    if (!!!temp || temp.length === 0) {
-      dispatch(setQualityStatusesAction([]));
-    } else {
-      dispatch(setQualityStatusesAction(temp));
-    }
-  }, [dispatch]);
-
   useEffect(() => {
-    fetchServicesStatus();
-    // fetch status of services every 600 seconds
-    const interval = setInterval(fetchServicesStatus, 600000);
+    const refresh = () => dispatch(refreshQualityStatuses());
+    refresh();
+    const interval = setInterval(refresh, 600000);
     return () => {
       clearInterval(interval);
     };
-  }, [fetchServicesStatus]);
+  }, [dispatch]);
 
-  return <></>;
+  return null;
 });

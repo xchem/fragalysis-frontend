@@ -1,3 +1,4 @@
+import { designPose } from '../molecule/utils/fixtures/designPose';
 import React from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
@@ -95,7 +96,7 @@ const setup = (panel = false, options = {}) => {
   const api = {
     target_on: 1,
     all_mol_lists: observations.slice(0, 2),
-    rhs_compounds_list: [],
+    rhs_compounds_list: observations.map(designPose),
     tagList: [],
     categoryList: [],
     noTagsReceived: true,

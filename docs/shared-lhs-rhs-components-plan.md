@@ -16,12 +16,11 @@ Keep static configuration and component types stable. Bind callbacks to changing
 values through React, keeping functions and components out of serialized Redux state. Each stage should be independently
 reviewable and leave both navigators runnable.
 
-**Open question for future product work.** Should an RHS-owned Observations dialog eventually edit design poses?
-Today its built-in pose commands use the LHS collection. Stage 5 preserves that routing, so this question does not
-block the refactor. A change to which pose gets written would need a separate decision.
+**Stage 5 question, resolved December 3, 2026.** Both wrappers originally supplied the LHS pose commands. The user
+subsequently requested that only Hits expose these commands. See [Backend poses for designs](#backend-poses-for-designs).
 
 **Deferred.** New controls, changes to pose-editing semantics, migration of snapshot fields, and cleanup of legacy
-names or unused screens are outside these five stages. No change to a preservation contract has been authorized.
+names or unused screens are outside these five stages. Those five stages preserved the existing contracts.
 The existing [Design Review plan](design-review-client-revision-implementation-plan.md) records the RHS-specific
 filtering and review work on which the navigator depends.
 
@@ -389,3 +388,50 @@ and same-project switching. Record any unavailable target, viewer mode or browse
 | Chrome viewer and navigation | PASS — A71EV2A loaded with Moorhen. Both navigators opened, the protein rotated, and the splitter moved 37 px with both lists and the viewer still visible. Forward and backward transfers between v1a and v2a retained their shared x0229b inspiration. One v2a-to-v3a transfer with the design ligand enabled timed out waiting for removal and reopened the source dialog. A fresh target load followed by a completed ligand render passed the forward and reverse transfers with the ligand enabled. |
 | Chrome snapshots | PASS on a disposable API fixture — switched from the legacy project snapshot to another snapshot and back. Save and Share captured snapshot state and both screenshot types locally. The shared snapshot restored 13 hit poses, five designs and a ready Moorhen viewer in a fresh tab. The first restore exposed a fixture returning an integer target in the project detail response. Repeating with the nested target returned by Django succeeded. |
 | User acceptance | Pending. On a disposable target, compare the source, destination and sibling memberships after reloading a pose move and a nested RHS tag edit. |
+
+## Backend poses for designs
+
+On December 3, 2026, the user requested that the frontend stop creating stand-in poses for virtual observations
+and hide **Set main observation**, **Manage poses** and **Change XCA tags** in the RHS Observations dialog.
+This supersedes the tag-based fallback in the repository guide and the RHS editing behavior recorded in stage 5.
+The backend supplies each design's pose through `/api/poses/`. A design missing that record has no pose row in
+Designs or card in Design Review.
+
+### Implementation
+
+1. **Load design poses from the backend.** Target preparation assigns a returned pose to the RHS when its first
+   associated observation has a null experiment. Removed pose creation from RHS-visible tags, from observations
+   discovered by the shared navigator/Review selector and from the navigator effect that assigned UUIDs while the
+   pose list was empty. Tags and datasets still supply filtering and membership. A returned pose can resolve a
+   member from downloaded target observations or a dataset record. An existing grouped pose keeps its individual
+   observation rows and Review cards. A single-design pose keeps its backend ID. [Target loading](../js/components/preview/tags/redux/dispatchActions.js) · [RHS observations](../js/components/preview/molecule/utils/rhsObservations.js)
+2. **Limit the editing footer to the hit navigator.** The LHS wrapper supplies pose operations. The RHS wrapper
+   omits them. The shared dialog renders the footer and looks up compatible destinations only when it receives
+   the operations. The signed-in check still controls access on the LHS. RHS rows retain their selection, display
+   controls and nested tag editor. [RHS wrapper](../js/components/preview/molecule/poseListRHS.js) · [Shared dialog](../js/components/preview/molecule/observationsDialog.js)
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Local backend | PASS. Read `/api/poses/?target=1` and `/api/site_observations/?target=1` on port 8080. A71EV2A returned 741 poses and 930 observations. Each design v1a–v5a had one matching pose (737–741), with the corresponding observation (926–930) as its main and sole member. |
+| Focused Jest | PASS. Ran `corepack yarn test:ci --runTestsByPath` for the ten affected suites. All 109 tests passed. Coverage includes delayed pose arrival, an unposed tagged or dataset member, backend IDs, grouped and orphan poses, RHS cards and inspirations, hidden signed-in RHS controls, LHS mutations and the nested tag editor. [Target preparation](../js/components/preview/tags/redux/dispatchActions.test.js) · [Navigator loading and transfer](../js/components/preview/molecule/poseListInspirationDialog.test.js) · [Dialog tests](../js/components/preview/molecule/observationsDialogPoseOperations.test.js) |
+| Full Jest suite, final tree | PASS. `corepack yarn test --maxWorkers=4 --silent` passed all 989 tests in 138 suites. |
+| Production build and assets | PASS. `corepack yarn build` validated the Django stats contract for one main chunk. Webpack reported its asset and entrypoint size warnings. `corepack yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes). Restored the running development server's bundle reference after validation. |
+| Source checks | PASS. Targeted `corepack yarn exec eslint` on the changed JavaScript reported zero errors and seven existing warnings about unused variables/imports and eval. The whitespace check passed with `git -c core.whitespace=cr-at-eol diff --check` to account for the tracked CRLF source. |
+| Django Preview in Chrome | PASS, signed out. Opened Designs on A71EV2A. The navigator showed five poses and five observations. Opened v5a, selected its observation and checked that the three footer controls were absent while selection and display buttons were present. The LHS x2448 dialog showed both observations. Review displayed cards v1a through v5a. |
+| Live pose navigation | PASS. Opened Computed Inspirations on v1a, transferred forward to v2a and then back. The destination list started with x0278b and x0305a. The return restored x0188a and x0229b. |
+| Signed-in browser and user acceptance | NOT RUN. The live browser session was signed out. User acceptance is pending. |
+
+The first focused run exposed two obsolete fixture expectations. A selected singleton shows **Unselect all**,
+and the dataset-only Review case needs a pose from the backend. Both passed on the focused rerun. The first
+full run passed 987 of 989 tests. The two failures came from the "Show all" fixture, which supplied observations
+without any poses. After supplying the five design poses, all nine tests in that suite passed with
+`corepack yarn test:ci --runTestsByPath js/components/preview/review/rhsShowAll.test.js`.
+
+### Manual acceptance
+
+1. While signed in, open A71EV2A, expand Designs and compare its five rows with the five cards in Review.
+2. Open the v5a observation count, select and deselect the design, and check that all three editing controls stay
+   hidden while the ligand toggle and observation selector remain usable.
+3. Open a hit with two observations. Select one and check that the three editing controls are available on the LHS.

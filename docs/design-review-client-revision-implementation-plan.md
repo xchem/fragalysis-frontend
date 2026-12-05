@@ -65,6 +65,7 @@ D1–D18 were supplied or explicitly confirmed by the user on 2026-11-25. Later 
 | D17 | The three card lights select a personal grade. Save comment submits that grade and the comment together. Leave the shared main-grade indicator in its existing position. | Supersedes D2/D7/D16 for the card's lights and comment submission. The shared summary stays to the right of the three lights. Header colour filters still use shared main status. The existing personal-review endpoint accepts the paired write. |
 | D18 | Always scale the full interaction picture to fit the card. | Fit the ligand, contact lines and labels together in the space between member navigation and the settings footer, including for dense diagrams. |
 | D19 | On 2026-11-26 the user requested a slider beside Ascending to shrink every Design Review card together with its content and controls. The existing card size is the maximum. | Scale the entire card grid within the pane. Use the existing 360 × 540 px card at 100%. |
+| D20 | Select score should offer only float fields from the imported SDF. | The header and individual card selectors use the field's imported data type. This supersedes the stage-3 text/link display fallback. |
 
 Stage 4 implements D3 through a dedicated Design Review adapter method. The preservation warning in `AGENTS.md`
 now describes physical group centering in Review and equal-per-ligand centering for navigator and transfer actions.
@@ -851,6 +852,19 @@ Recommended manual checks:
 2. Change one card again, hide it with a grade filter, change the header score, then select **Show all**. The returning
    card should follow the new header score.
 
+#### Stage 3 follow-up. Float fields in Select score (2026-12-04)
+
+The header and card selectors now build their options from fields with `dataType === 'float'`. This filters out integer, text and link fields before duplicate labels are disambiguated. A float value of zero is eligible. A numeric-looking string in a text column is excluded. Without float fields or a saved choice, the selectors are disabled and the card reads **No scores available**. A previously saved non-float field uses the existing **Unavailable score** state until the user chooses another score. [Option builder](../js/components/preview/review/reviewOrdering.js) · [Header selector](../js/components/preview/review/ReviewScoreToolbar.js) · [Card selector](../js/components/preview/review/ReviewScoreRow.js)
+
+| Verification | Result |
+| --- | --- |
+| Local Django target A71EV2A | **PASS.** Both selectors offered exactly Energy and fragmenstein_runtime, each imported as a float. Selecting fragmenstein_runtime in the header updated all five cards. On v1a the displayed value changed from −36.665237 to 46.598847. |
+| Focused Jest | **PASS.** `yarn test:ci --runTestsByPath` covered 45 tests across ReviewScoreRow, reviewOrdering, reviewDataModel, RhsSharedFilters, reviewSettings and useRhsReviewData. The new selector test initially read a detached dropdown after enabling it. Looking up the current control fixed the assertion and the rerun passed. The ordering integration test now compares the sorted prefix with the mounted rows and switches between two float scores. |
+| Static checks | **PASS.** Targeted ESLint and Prettier on the five changed JavaScript files, and `git diff --check`. |
+| Broader verification | **NOT RUN.** The full Jest suite, production build and live snapshot round-trip were outside this focused selector check. |
+
+**Recommended manual check.** Open a design set containing floats and text, inspect **Select score** in the header and on a card, then choose a float and check its value. User acceptance is pending.
+
 ### Stage 4. Focus an activated group using physical masses
 
 **Deliverable:** after all requested design/inspiration ligands are acknowledged ready, automatically fit/center the
@@ -1388,6 +1402,29 @@ The user reconfirmed that both backend destinations are still unavailable. The l
 
 **Manual acceptance PENDING.** Filter to one or zero cards and compare the loaded count. Check both Coming soon labels and the DesignDB permission note. Dismiss with Cancel or Escape and check the opener has focus and the original filter and draft are still present.
 
+#### Stage 7 follow-up. Authenticated SDF download, 2026-12-04
+
+The user supplied the SDF endpoint and requested that signed-in users be able to download its file. This supersedes the SDF portion of D8. In `ReviewExportAction`, selecting **Download SDF file** enables **Export**. `RhsReviewPanel` supplies the current target's database ID from `apiReducers.target_on`. Confirmation sends `GET /api/design-review-export/?target_id=<id>` through the shared API client and downloads the returned bytes using the attachment filename. Filters and pagination do not enter the request. **Push to DesignDB** is still deferred.
+
+The existing Django login check gates the controls and the request. The backend checks target permissions. A failed request leaves the dialog open for retry. Canceling or leaving the current review aborts a pending request and discards a late response. The shared API client now accepts an optional response type and cancellation token for this download.
+
+- **Automated PASS.** `corepack yarn test:ci --runTestsByPath` passed all 32 tests in ReviewExportAction, ReviewWorkspace, api and apiCompatibility. Two focused RhsSharedFilters tests also passed with one or zero matching cards. Checks cover signed-out controls, selection, the target ID, attachment bytes and filename, permission errors, retry and cancellation.
+- **Build and assets PASS.** `corepack yarn build` compiled the production bundle and validated the Django stats in an isolated build directory. Webpack reported its two size warnings. `corepack yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes).
+- **Agent browser PASS.** In the signed-in Django Preview, selecting SDF and confirming Export downloaded `Flavi_NS5_RdRp_design_review_2026-12-04.sdf` for target 1. The file in Downloads was 3,378,935 bytes and contained 1,000 complete SDF records, matching the loaded design count. Signed-out gating was verified in the automated tests.
+- **User acceptance PENDING.** Filter the panel to one design, export and confirm the file still contains all target designs. Sign out and check that Export is disabled.
+
+#### Stage 7 follow-up. Export promotes the latest review, 2026-12-05
+
+The new backend accepts `POST /api/design-review-export/` with the current target's numeric database ID in the JSON body, for example `{"target_id": 1}`. This replaces the GET contract recorded on December 4. The user confirmed that export also updates the main status. For each exported design with a review, the backend makes its latest quality status the main status.
+
+The SDF option explains the promotion before confirmation. `ReviewExportAction` submits the signed-in request and downloads the returned SDF. On a successful response, `RhsReviewPanel` refreshes the shared quality statuses from the server so Review and the navigator both reflect the promotion. The refresh shares the existing periodic reader, ignores older responses, and rereads if a review was saved during pagination. A failed refresh preserves the displayed grades. Closing the dialog can discard a download in progress, but cannot undo a promotion already committed by the backend.
+
+- **Backend integration PASS.** The running endpoint advertised POST and OPTIONS. An authenticated Django REST test client submitted a JSON POST for a temporary one-design target with two quality statuses. The response was HTTP 200 with a named SDF attachment and one parseable molecule. Its status matched the newly promoted main status. The previous status was demoted. The fixture transaction was rolled back.
+- **Automated PASS.** `corepack yarn test:ci --runTestsByPath` passed 55 tests across ReviewExportAction, reviewMainStatus, ReviewWorkspace, api and apiCompatibility. The refresh regression covers an older poll completing after promotion. Its first fixture reused a record ID and was corrected to model two distinct reviews. Targeted ESLint passed.
+- **Build and assets PASS.** `corepack yarn build` compiled the production bundle in an isolated directory and validated the Django stats. Webpack reported its two size warnings. `corepack yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes).
+- **Agent browser PASS for signed-out gating.** Chrome showed Export disabled in the Django Preview. The signed-in export was exercised with the temporary fixture.
+- **User acceptance PENDING.** On a test target with two different saved reviews for the same design, export once. Check that the SDF and the main status in Review and the navigator agree with the latest saved review.
+
 ### Stage 8. Extend settings persistence and transition cleanup
 
 **Deliverable:** snapshot-safe defaults/restoration for shared sort property/direction, header score metric, per-card
@@ -1509,12 +1546,8 @@ Memory samples used Edge DevTools Protocol `HeapProfiler.collectGarbage`, `Runti
 
 ## Deferred integration contracts
 
-These are backend/follow-on requirements, not endpoints or behavior that exist today.
-
-- **SDF:** return the original uploaded SDF records with original coordinates, ordering and metadata preserved, adding
-  agreed status/comment fields. "Identical plus fields" requires working from retained original files, not regenerating
-  from SMILES. Define property names, comment/history selection/encoding, and all-target behavior when multiple uploaded
-  SDFs exist (single response versus archive), including missing-original-file errors.
+The [Stage 7 follow-up](#stage-7-follow-up-export-promotes-the-latest-review-2026-12-05) records the current SDF download contract.
+The backend produces the records and their properties. The remaining integration is the DesignDB push.
 - **DesignDB:** define target/design identity mapping, server-enforced permission, payload/history selection, scope
   preview, idempotency/retry, partial failure/reporting and external-write confirmation. A Fragalysis grade save is
   independent of this operation. Do not invent permission flags or simulate a successful external push.

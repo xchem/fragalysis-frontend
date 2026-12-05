@@ -136,7 +136,7 @@ export const ReviewWorkspace = ({ panels, children }) => {
           <>
             <Resizer orientation="horizontal" onResize={resizeReview} />
             <div ref={panelRef} className={classes.panel} style={{ height: clampHeight(requestedHeight) }}>
-              <ReviewPanel key={revision} title={panel.title} onClose={closeReview}>
+              <ReviewPanel key={revision} title={panel.title} notice={panel.notice} onClose={closeReview}>
                 {panel.content}
               </ReviewPanel>
             </div>
