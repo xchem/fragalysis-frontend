@@ -99,4 +99,20 @@ describe('moorhen review contacts', () => {
     expect(() => reviewReceptor(pdb, 'C')).toThrow('conformer');
     expect(() => reviewReceptor('MODEL        1\n' + pdb + '\nMODEL        2')).toThrow('multiple');
   });
+
+  it('removes water before detecting design contacts and retains it for experimental hits', async () => {
+    expect.hasAssertions();
+    const waters = ['HOH', 'DOD', 'WAT'].map(name => ligand.replace('UNL', name));
+    const pdb = [atom, ligand, ...waters].join('\n');
+    expect(reviewReceptor(pdb).pdb).toBe([atom, ...waters, 'END', ''].join('\n'));
+    const { api, cootCommand } = runtime();
+    await calculateMoorhenReviewContacts(api, {
+      ...base,
+      pdb,
+      excludeWater: true,
+      signal: new AbortController().signal
+    });
+    const [proteinRead] = cootCommand.mock.calls.filter(([request]) => request.command === 'read_coords_string');
+    expect(proteinRead[0].commandArgs[0]).toBe(atom + '\nEND\n');
+  });
 });

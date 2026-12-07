@@ -56,19 +56,20 @@ const setMember = (id, member) => (dispatch, getState) => {
 
 const memberInputs = ({ observation: obs, reviewReceptor }) => ({
   receptor: normalizeUrlForCurrentProtocol(reviewReceptor?.url),
+  designReceptor: reviewReceptor?.designReceptor,
   ligand: normalizeUrlForCurrentProtocol(obs?.ligand_mol || obs?.virtual_ligand_mol),
   altloc: reviewReceptor?.altloc,
   sdf: obs?.sdf_info
 });
 
-function ContactView({ member, analysis }) {
+function ContactView({ member, analysis, isDesign }) {
   const classes = useStyles();
   const ref = useRef(null);
   const { RDKitModule, initializationError } = useRDKit() || {};
   const [visible, setVisible] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [completed, setCompleted] = useState(null);
-  const { receptor, ligand, sdf: inlineSdf, altloc } = memberInputs(member);
+  const { receptor, designReceptor, ligand, sdf: inlineSdf, altloc } = memberInputs(member);
   // The navigator's ligand cache is keyed by the SiteObservation primary key. Legacy inline-only dataset
   // records can reuse IDs and must keep their own coordinates. The PDB cache uses basenames, which can collide.
   const cachedLigand = useSelector(
@@ -83,18 +84,21 @@ function ContactView({ member, analysis }) {
   useEffect(() => {
     if (!visible || !receptor || (!ligand && !sdf) || !RDKitModule) return undefined;
     let active = true;
-    const request = analysis.acquire({ receptor, ligand, sdf, altloc }, RDKitModule);
+    const request = analysis.acquire({ receptor, designReceptor, ligand, sdf, altloc }, RDKitModule);
     const finish = value => {
-      if (active) setCompleted({ analysis, attempt, memberId: member.id, receptor, ligand, sdf, altloc, value });
+      if (active)
+        setCompleted({ analysis, attempt, memberId: member.id, receptor, designReceptor, ligand, sdf, altloc, value });
     };
     request.promise.then(finish, error => finish({ status: 'error', reason: error.message }));
     return () => {
       active = false;
       request.release();
     };
-  }, [analysis, attempt, member.id, receptor, ligand, sdf, altloc, RDKitModule, visible]);
+  }, [analysis, attempt, member.id, receptor, designReceptor, ligand, sdf, altloc, RDKitModule, visible]);
   let result = { status: 'pending' };
-  if (!receptor || (!ligand && !sdf)) result = { status: 'missing' };
+  if (!receptor && designReceptor === 'desolvated') result = { status: 'missing-desolvated' };
+  else if (!receptor && isDesign) result = { status: 'missing-reference' };
+  else if (!receptor || (!ligand && !sdf)) result = { status: 'missing' };
   else if (!RDKitModule) result = { status: initializationError ? 'unavailable' : 'toolkit' };
   else if (
     completed?.analysis === analysis &&
@@ -102,6 +106,7 @@ function ContactView({ member, analysis }) {
     completed.memberId === member.id &&
     completed.ligand === ligand &&
     completed.receptor === receptor &&
+    completed.designReceptor === designReceptor &&
     completed.sdf === sdf &&
     completed.altloc === altloc
   )
@@ -111,6 +116,8 @@ function ContactView({ member, analysis }) {
     pending: 'Calculating contacts…',
     empty: 'No contacts with these settings.',
     missing: 'Paired receptor or ligand coordinates are missing.',
+    'missing-desolvated': 'The water-free receptor file for this design is unavailable.',
+    'missing-reference': 'The reference receptor for this design could not be identified.',
     unavailable: 'RDKit drawing is unavailable.',
     unsupported: 'Unsupported structure.',
     error: 'Contact calculation failed.'
@@ -211,7 +218,7 @@ export function ReviewInteractionImage({ item, analysis, sceneKey }) {
             </button>
           </div>
           {member ? (
-            <ContactView key={member.id} member={member} analysis={analysis} />
+            <ContactView key={member.id} member={member} analysis={analysis} isDesign={current === 0} />
           ) : (
             <div className={classes.message} role="status">
               The saved inspiration is unavailable.

@@ -14,23 +14,40 @@ const referenceKey = (url, directory, obs) => {
   }
 };
 
+const alignedReceptor = (obs, memberType) => {
+  if (!obs) return null;
+  if (memberType === 'design') {
+    const url = obs.apo_desolv_file;
+    return {
+      url: url && !/(^|\/)(?:None|null)$/.test(url) ? url : null,
+      altloc: obs.altloc,
+      designReceptor: 'desolvated'
+    };
+  }
+  return obs.apo_file ? { url: obs.apo_file, altloc: obs.altloc } : null;
+};
+
 export const createReviewReceptorResolver = (observations, byId) => {
   const aligned = new Map();
   for (const obs of observations) {
-    const key = referenceKey(obs.apo_file, 'aligned_files', obs);
+    const key =
+      referenceKey(obs.apo_file, 'aligned_files', obs) || referenceKey(obs.apo_desolv_file, 'aligned_files', obs);
     if (key) aligned.set(key, aligned.has(key) ? null : obs);
   }
-  return obs => {
+  return (obs, memberType) => {
     if (!obs) return null;
-    if (obs.apo_file) return { url: obs.apo_file, altloc: obs.altloc };
+    if (memberType !== 'design' && obs.apo_file) return alignedReceptor(obs, memberType);
     if (obs.virtual_ref_observation != null) {
-      const ref = byId.get(String(obs.virtual_ref_observation));
-      return ref?.apo_file ? { url: ref.apo_file, altloc: ref.altloc } : null;
+      return alignedReceptor(byId.get(String(obs.virtual_ref_observation)), memberType);
     }
     const url = obs.pdb_info || obs.virtual_pdb_info;
-    if (typeof url !== 'string' || !url) return null;
-    if (!url.includes('/crystallographic_files/')) return { url, altloc: obs.altloc };
-    const ref = aligned.get(referenceKey(url, 'crystallographic_files', obs));
-    return ref ? { url: ref.apo_file, altloc: ref.altloc } : null;
+    if (typeof url !== 'string' || !url)
+      return obs.apo_desolv_file || obs.apo_file ? alignedReceptor(obs, memberType) : null;
+    if (url.includes('/crystallographic_files/')) {
+      return alignedReceptor(aligned.get(referenceKey(url, 'crystallographic_files', obs)), memberType);
+    }
+    return memberType === 'design'
+      ? { url, altloc: obs.altloc, designReceptor: 'custom' }
+      : { url, altloc: obs.altloc };
   };
 };

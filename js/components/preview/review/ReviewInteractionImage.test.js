@@ -18,7 +18,7 @@ jest.mock('../../rdkit/RDKitContext', () => {
 const item = {
   id: '1',
   label: 'Design 1',
-  reviewReceptor: { url: '/one.pdb' },
+  reviewReceptor: { url: '/one-dry.pdb', designReceptor: 'desolvated' },
   observation: { virtual_ligand_mol: '/one.mol', virtual_pdb_info: '/one.pdb' },
   inspirations: [
     {
@@ -76,11 +76,11 @@ describe('individual Review interaction views', () => {
         return job;
       })
     };
-    const mount = () =>
+    const mount = (design = item) =>
       render(
         <Provider store={store}>
           <ReviewCardViewProvider id={item.id}>
-            <ReviewInteractionImage item={item} analysis={analysis} />
+            <ReviewInteractionImage item={design} analysis={analysis} />
           </ReviewCardViewProvider>
         </Provider>
       );
@@ -91,7 +91,11 @@ describe('individual Review interaction views', () => {
       expect(screen.getByRole('button', { name: 'Previous diagram member' })).toBeDisabled();
       expect(analysis.acquire).not.toHaveBeenCalled();
       act(() => notify([{ isIntersecting: true }]));
-      expect(pending[0].input).toMatchObject({ receptor: '/one.pdb', ligand: '/one.mol' });
+      expect(pending[0].input).toMatchObject({
+        receptor: '/one-dry.pdb',
+        ligand: '/one.mol',
+        designReceptor: 'desolvated'
+      });
       fireEvent.click(screen.getByRole('button', { name: 'Next diagram member' }));
       expect(pending[0].release).toHaveBeenCalledTimes(1);
       act(() => notify([{ isIntersecting: true }]));
@@ -106,10 +110,16 @@ describe('individual Review interaction views', () => {
       expect(screen.getByText(/coordinates are missing/)).toBeVisible();
       expect(screen.getByRole('button', { name: 'Next diagram member' })).toBeDisabled();
       instance.unmount();
-      mount();
+      const restored = mount();
       expect(screen.getByText(/coordinates are missing/)).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: '2D' }));
       expect(store.getState().selectionReducers.review.diagramMembers).toStrictEqual({});
+      restored.unmount();
+      mount({ ...item, reviewReceptor: { url: null, designReceptor: 'desolvated' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Interactions' }));
+      act(() => notify([{ isIntersecting: true }]));
+      expect(screen.getByText('The water-free receptor file for this design is unavailable.')).toBeVisible();
+      expect(analysis.acquire).toHaveBeenCalledTimes(3);
     } finally {
       global.IntersectionObserver = original;
     }

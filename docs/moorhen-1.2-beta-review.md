@@ -612,3 +612,29 @@ cap and React fix. User acceptance is pending.
 
 **Manual check.** On A71EV2A select all 24 hit tags, clear the starting ligand with L and press L again.
 Confirm 930, then check that 927 ligands appear. Press L to clear them and verify that the protein remains.
+
+### Stage 3 follow-up. Water-free receptors for design interactions (2026-12-07)
+
+The design member of an Interactions card pairs its ligand with the reference observation's aligned
+`apo_desolv_file` and conformer. The resolver uses the explicit reference ID when available and accepts a unique
+crystal/site match for older uploads. The card reports an unresolved reference separately from an unavailable
+desolvated file. Experimental inspiration members use their own `apo_file`. Designs with a custom uploaded PDB
+use that file. Moorhen excludes water residues before calculating design contacts, including for custom PDBs.
+The analysis queue and result cache distinguish design calculations from experimental calculations.
+
+- **PASS, automated.** The five focused suites for receptor selection, Review data, card rendering, contact
+  jobs and native contact preparation passed all 22 tests. Cases include a missing desolvated file, an ambiguous
+  reference, a custom PDB and the same coordinates requested under both water policies.
+  The full `corepack yarn test:ci` run passed all 1,001 tests in 138 suites.
+- **PASS, live Preview.** In an isolated Edge session on the local Django target, P335 requested the aligned
+  `5f3z` file ending in `_delig-desolv.pdb` and completed its calculation. Switching to its experimental
+  inspiration `5f41-a` requested `_delig.pdb`. P337 displayed the unresolved-reference message.
+  Running the resolver against all 1,000 current API records identified 891 desolvated receptor URLs and
+  109 ambiguous references.
+- **PASS, build.** The production build and Django bundle-stats validation passed in an isolated copy of the
+  working tree. All 262 Moorhen assets verified. Webpack reported its two size warnings. Targeted ESLint
+  reported the two existing regex-spacing warnings in `moorhenReviewContacts.js`.
+
+**Manual check for user acceptance.** Open P335 in Design Review and switch from the design to its first
+inspiration. Check the two receptor filenames in the Network panel. For P337 in this upload, confirm the
+card explains that it cannot identify the reference.

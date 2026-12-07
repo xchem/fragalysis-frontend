@@ -77,6 +77,18 @@ const metric = (model, kind, source, name, type) =>
   );
 
 describe('shared Review card data', () => {
+  it('uses the referenced dry protein for a design and the hydrated protein for its experimental inspiration', () => {
+    expect.hasAssertions();
+    const input = source();
+    input.observations[0].virtual_ref_observation = 10;
+    input.observations[0].virtual_ligand_mol = '/design.mol';
+    Object.assign(input.observations[2], { apo_file: '/wet.pdb', apo_desolv_file: '/dry.pdb', altloc: 'B' });
+    const design = modelFor(input).byId.get('1');
+    expect(design.observation.virtual_ligand_mol).toBe('/design.mol');
+    expect(design.reviewReceptor).toStrictEqual({ url: '/dry.pdb', altloc: 'B', designReceptor: 'desolvated' });
+    expect(design.inspirations[0].reviewReceptor).toStrictEqual({ url: '/wet.pdb', altloc: 'B' });
+  });
+
   it('preserves observation/compound identity, source membership and current inspiration rules without mutation', () => {
     expect.hasAssertions();
     const input = source();

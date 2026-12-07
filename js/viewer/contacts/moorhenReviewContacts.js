@@ -5,7 +5,7 @@ const polymerResidues = new Set(
   'ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL MSE A C G U DA DC DG DT'.split(' ')
 );
 
-export const reviewReceptor = (pdb, altloc) => {
+export const reviewReceptor = (pdb, altloc, excludeWater = false) => {
   const lines = pdb.split(/\r?\n/);
   if (lines.filter(line => line.startsWith('MODEL ')).length > 1)
     throw Error('Unsupported multiple coordinate models.');
@@ -18,11 +18,11 @@ export const reviewReceptor = (pdb, altloc) => {
   const modres = new Set(lines.filter(line => line.startsWith('MODRES')).map(line => line.slice(12, 15).trim()));
   const receptor = atoms.filter(line => {
     const name = line.slice(17, 20).trim();
+    if (['HOH', 'DOD', 'WAT'].includes(name)) return !excludeWater;
     return (
       line.startsWith('ATOM  ') ||
       polymerResidues.has(name) ||
       modres.has(name) ||
-      ['HOH', 'DOD', 'WAT'].includes(name) ||
       (groups.get(line.slice(17, 27)) === 1 && /^(CA|ZN|MG|MN|FE|CO|NI|CU|NA|K|CL|BR|IOD|CD|SR|BA)$/.test(name))
     );
   });
@@ -34,8 +34,8 @@ export const reviewReceptor = (pdb, altloc) => {
   return { pdb: receptor.filter(line => !line[16].trim() || line[16] === conformer).join('\n') + '\nEND\n', conformer };
 };
 
-export async function calculateMoorhenReviewContacts(instance, { pdb, sdf, altloc, signal }) {
-  const receptor = reviewReceptor(pdb, altloc);
+export async function calculateMoorhenReviewContacts(instance, { pdb, sdf, altloc, excludeWater, signal }) {
+  const receptor = reviewReceptor(pdb, altloc, excludeWater);
   const coot = instance.cootCommand;
   const command = async (name, args, returnType) => {
     const reply = await instance.commandCentre.cootCommand({ command: name, commandArgs: args, returnType }, false);

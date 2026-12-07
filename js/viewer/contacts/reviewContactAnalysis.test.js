@@ -56,6 +56,27 @@ describe('review contact jobs', () => {
     expect(calculate).not.toHaveBeenCalled();
   });
 
+  it('keeps design and experimental calculations separate even for identical coordinate files', async () => {
+    expect.hasAssertions();
+    const { service, calculate } = setup();
+    const design = service.acquire({ ...input, designReceptor: 'custom' }, kit);
+    const hit = service.acquire(input, kit);
+    await Promise.all([design.promise, hit.promise]);
+    expect(calculate.mock.calls.map(([request]) => request.excludeWater)).toStrictEqual([true, false]);
+    expect(service.results.size).toBe(2);
+  });
+
+  it('identifies an unavailable desolvated receptor separately from a missing design ligand', async () => {
+    expect.hasAssertions();
+    const design = { ...input, designReceptor: 'desolvated' };
+    const { service, calculate } = setup({ read: async url => (url === 'ligand' ? sdf : null) });
+    expect(await service.acquire(design, kit).promise).toStrictEqual({ status: 'missing-desolvated' });
+    const missingLigand = setup({ read: async url => (url === 'receptor' ? 'ATOM  ' : null) });
+    expect(await missingLigand.service.acquire(design, kit).promise).toStrictEqual({ status: 'missing' });
+    expect(calculate).not.toHaveBeenCalled();
+    expect(missingLigand.calculate).not.toHaveBeenCalled();
+  });
+
   it('identifies unavailable and malformed coordinates before starting a worker', async () => {
     expect.hasAssertions();
     for (const [value, status] of [

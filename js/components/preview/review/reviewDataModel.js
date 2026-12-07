@@ -221,7 +221,7 @@ export const buildReviewDataModel = ({
     return {
       ...item,
       ...details,
-      reviewReceptor: resolveReceptor(item.observation),
+      reviewReceptor: resolveReceptor(item.observation, 'design'),
       poseId: key(item.pose.parent_pose_id ?? item.pose.id),
       sources: item.datasetIds.map(id => ({ id, label: sourceNames.get(id) || `Dataset ${id}` })),
       inspirations,

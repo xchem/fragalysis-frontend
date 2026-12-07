@@ -25,7 +25,7 @@ export class ReviewContactAnalysis {
     this.running = null;
   }
   acquire(input, kit) {
-    const key = JSON.stringify([input.receptor, input.ligand, input.sdf, input.altloc]);
+    const key = JSON.stringify([input.receptor, input.ligand, input.sdf, input.altloc, input.designReceptor]);
     let job = this.jobs.get(key);
     if (!job) {
       job = { key, input, kit, owners: 0, controller: new AbortController() };
@@ -78,6 +78,7 @@ export class ReviewContactAnalysis {
       input.sdf || this.read(input.ligand, signal)
     ]);
     signal.throwIfAborted();
+    if (!pdb && input.designReceptor === 'desolvated') return { status: 'missing-desolvated' };
     if (!pdb || !sdf) return { status: 'missing' };
     if (!/^M {2}END\s*$/m.test(sdf) || !/^(ATOM {2}|HETATM)/m.test(pdb))
       return { status: 'unsupported', reason: 'Expected a PDB receptor and a ligand MOL/SDF.' };
@@ -89,7 +90,8 @@ export class ReviewContactAnalysis {
     }
     const [receptorHash, ligandHash] = await Promise.all([this.hash(pdb), this.hash(sdf)]);
     signal.throwIfAborted();
-    const key = JSON.stringify([profileKey, kit.version(), input.altloc, receptorHash, ligandHash]);
+    const excludeWater = Boolean(input.designReceptor);
+    const key = JSON.stringify([profileKey, kit.version(), input.altloc, excludeWater, receptorHash, ligandHash]);
     if (this.results.has(key)) {
       const result = this.results.get(key);
       this.results.delete(key);
@@ -99,7 +101,7 @@ export class ReviewContactAnalysis {
     signal.throwIfAborted();
     let graph;
     try {
-      graph = await this.calculateContacts({ pdb, sdf, altloc: input.altloc, signal });
+      graph = await this.calculateContacts({ pdb, sdf, altloc: input.altloc, excludeWater, signal });
     } catch (error) {
       if (/^(Unsupported|Invalid V3000|Invalid or unsupported|Incomplete V3000|Contact ligand)/.test(error.message))
         return { status: 'unsupported', reason: error.message };
