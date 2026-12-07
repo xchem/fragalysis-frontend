@@ -98,20 +98,6 @@ export const setMolGroupOff = function (mol_group_id) {
   };
 };
 
-export const setMolGroupList = function (mol_group_list) {
-  return {
-    type: constants.SET_MOL_GROUP_LIST,
-    mol_group_list: mol_group_list
-  };
-};
-
-export const setMoleculeList = function (molecule_list) {
-  return {
-    type: constants.SET_MOLECULE_LIST,
-    molecule_list: molecule_list
-  };
-};
-
 export const setCachedMolLists = function (cached_mol_lists) {
   return {
     type: constants.SET_CACHED_MOL_LISTS,

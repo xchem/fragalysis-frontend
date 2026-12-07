@@ -67,7 +67,7 @@ export const generateCylinderObject = (data, start, end, name, colour) => ({
   selectionType: SELECTION_TYPE.VECTOR
 });
 
-const normalizeUrlForCurrentProtocol = url => {
+export const normalizeUrlForCurrentProtocol = url => {
   if (!url) {
     return url;
   }

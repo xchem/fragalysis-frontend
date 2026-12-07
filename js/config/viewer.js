@@ -1,9 +1,10 @@
 // Select the application viewer here before building: 'ngl' or 'moorhen'.
-export const VIEWER_ENGINE = 'ngl';
+export const VIEWER_ENGINE = 'moorhen';
 
-// Keep bulk LHS downloads and rendering bounded, yielding between completed loads.
-// Runtime scheduling only; this limit is not stored in snapshots.
-export const LHS_BULK_LIGAND_CONCURRENCY = 4;
+// The public loader handles its own internal rendering chunks.
+export const MOORHEN_LIGAND_BATCH_SIZE = 40;
+// Allow coordinates for the next call to arrive while Moorhen renders the active one.
+export const LHS_BULK_LIGAND_CONCURRENCY = VIEWER_ENGINE === 'moorhen' ? 2 * MOORHEN_LIGAND_BATCH_SIZE : 4;
 
 // true: NGL contact detection and per-type colours, rendered by Moorhen.
 // false: Moorhen/Coot's native hydrogen bonds and purple dashed rendering.

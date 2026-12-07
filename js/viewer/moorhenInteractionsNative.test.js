@@ -8,14 +8,12 @@ import MoorhenViewerAdapter from './MoorhenViewerAdapter';
 import reference from './contacts/fixtures/ngl-reference';
 import * as viewerConfig from '../config/viewer';
 
-jest.mock('moorhen', () => ({}));
+jest.mock('moorhen/react-lib', () => ({}));
 jest.mock('./contacts/createContactWorker', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../config/viewer', () => ({ __esModule: true, USE_NGL_STYLE_INTERACTIONS: true }));
 
 const installedRepresentation = () => {
-  const bundle = fs.readFileSync(require.resolve('moorhen'), 'utf8');
-  const marker = bundle.lastIndexOf('sourceMappingURL=data:');
-  const sourceMap = JSON.parse(Buffer.from(bundle.slice(bundle.indexOf('base64,', marker) + 7), 'base64').toString());
+  const sourceMap = JSON.parse(fs.readFileSync(require.resolve('moorhen/react-lib') + '.map', 'utf8'));
   const load = (suffix, dependencies) => {
     const source = sourceMap.sourcesContent[sourceMap.sources.findIndex(name => name.endsWith(suffix))];
     const compiled = ts.transpileModule(source, {
@@ -26,7 +24,7 @@ const installedRepresentation = () => {
     return exports;
   };
   const utils = load('/src/utils/utils.ts', { 'gl-matrix/vec3': vec3, 'gl-matrix/mat3': mat3 });
-  return load('/src/utils/MoorhenMoleculeRepresentation.ts', { './utils': utils }).MoorhenMoleculeRepresentation;
+  return load('/src/utils/Representation/MoorhenMoleculeRepresentation.ts', { '../utils': utils }).MoleculeRepresentation;
 };
 
 describe('native interaction geometry', () => {
@@ -38,7 +36,7 @@ describe('native interaction geometry', () => {
       const donor = { x: 1, y: 2, z: 3, serial: 1, name: 'N', element: 'N', altLoc: '' };
       const acceptor = { ...donor, x: 4, serial: 2, name: 'O', element: 'O' };
       const cootCommand = jest.fn(async () => ({ data: { result: { result: [{ donor, acceptor }] } } }));
-      const molecule = { molNo: 7, getAtoms: jest.fn() };
+      const molecule = { store: { getState: () => ({sceneSettings: {}}) }, molNo: 7, getAtoms: jest.fn() };
       const adapter = Object.create(MoorhenViewerAdapter.prototype);
       Object.assign(adapter, {
         contactInputs: new WeakMap(),
@@ -50,7 +48,7 @@ describe('native interaction geometry', () => {
         style: getMoorhenRepresentationStyle('contact'),
         cid: '/*/*/*/*',
         parentMolecule: molecule,
-        commandCentre: { current: { cootCommand } }
+        commandCentre: { cootCommand }
       });
       const nativeDetector = representation.getHBondBuffers;
       adapter.configureContactRepresentation(representation, { parentObject: molecule, params: { sele: '/0 or /1' } });
@@ -89,7 +87,7 @@ describe('native interaction geometry', () => {
       radius: Float32Array.from(records, record => record[10])
     };
     const representation = Object.create(installedRepresentation().prototype);
-    const molecule = { getAtoms: jest.fn(async () => 'PDB coordinates') };
+    const molecule = { store: { getState: () => ({sceneSettings: {}}) }, getAtoms: jest.fn(async () => 'PDB coordinates') };
     const adapter = Object.create(MoorhenViewerAdapter.prototype);
     Object.assign(adapter, {
       contactInputs: new WeakMap(),

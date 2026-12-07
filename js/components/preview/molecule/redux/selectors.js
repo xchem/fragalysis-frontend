@@ -2,11 +2,12 @@ import { truncate } from 'lodash';
 import { createSelector } from 'reselect';
 import { CATEGORY_TYPE } from '../../../../constants/constants';
 import { TAG_META_CATEGORIES, isTagVisibleOnSide } from '../../tags/utils/tagUtils';
+import { selectRhsObservations } from '../utils/rhsObservations';
 
 const getAllMolecules = state => state.apiReducers.all_mol_lists;
-const getAllSelectedTags = state => state.selectionReducers.selectedTagList;
-const getLHSSelectedTags = state => state.selectionReducers.lhs_selectedTagList;
-const getRHSSelectedTags = state => state.selectionReducers.rhs_selectedTagList;
+export const getAllSelectedTags = state => state.selectionReducers.selectedTagList;
+export const getLHSSelectedTags = state => state.selectionReducers.lhs_selectedTagList;
+export const getRHSSelectedTags = state => state.selectionReducers.rhs_selectedTagList;
 const getTagFilteringMode = state => state.selectionReducers.tagFilteringMode;
 const getNoTagsReceived = state => state.apiReducers.noTagsReceived;
 const getTagList = state => state.apiReducers.tagList;
@@ -275,7 +276,7 @@ export const selectJoinedMoleculeListLHS = createSelector(
 );
 
 export const selectJoinedMoleculeListRHS = createSelector(
-  getAllMolecules,
+  selectRhsObservations,
   getRHSSelectedTags,
   getRHSTagFilteringMode,
   getNoTagsReceived,
@@ -353,6 +354,11 @@ export const selectJoinedMoleculeListRHS = createSelector(
           return !mol.tags_set || mol.tags_set.length === 0 || !hasCuratorTags;
         });
       }
+    }
+
+    // Coordinate restrictions also apply to the display-all and untagged RHS branches.
+    if (isCoordinateFilterApplied) {
+      allMoleculesList = allMoleculesList.filter(molecule => coordinateFilterResults.includes(molecule.id));
     }
 
     allMoleculesList.sort((a, b) => {

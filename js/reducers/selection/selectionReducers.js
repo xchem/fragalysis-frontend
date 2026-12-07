@@ -5,6 +5,15 @@ import { parse } from 'date-fns';
 import { setPoseIdForObservationsDialog } from './actions';
 import { constants } from './constants';
 import { DEFAULT_RHS_POSE_NAVIGATION_CONFIG, normalizeRhsPoseNavigationConfig } from '../../constants/poseNavigation';
+import {
+  SET_REVIEW_SETTINGS,
+  SET_REVIEW_OWNERSHIP,
+  UPDATE_REVIEW_CARD,
+  normalizeCardView,
+  normalizeReviewSettings,
+  normalizeReviewOwnership,
+  normalizeReviewSelection
+} from '../../constants/reviewSettings';
 
 export const INITIAL_STATE = {
   to_buy_list: [],
@@ -109,6 +118,8 @@ export const INITIAL_STATE = {
   rhsIsFullyRendered: false,
 
   unifiedFilter: {},
+  review: normalizeReviewSettings(),
+  reviewRevision: 0,
   activeCoordinateFilterSide: 'lhs',
   isCoordinateFilterApplied: false,
   isCoordinateFilterAppliedLHS: false,
@@ -128,8 +139,58 @@ export const INITIAL_STATE = {
   proteinSettings: []
 };
 
+const leaveRhsActiveOnly = state =>
+  state.unifiedFilter?.rhs?.activeOnly
+    ? { unifiedFilter: { ...state.unifiedFilter, rhs: { ...state.unifiedFilter.rhs, activeOnly: false } } }
+    : {};
+
 export function selectionReducers(state = INITIAL_STATE, action = {}) {
   switch (action.type) {
+    case UPDATE_REVIEW_CARD: {
+      if ((state.reviewRevision || 0) !== action.revision) return state;
+      const review = state.review || normalizeReviewSettings();
+      const previous = review.cardViews?.[action.id];
+      const next = normalizeCardView({ ...previous, ...action.settings });
+      if (JSON.stringify(previous || {}) === JSON.stringify(next)) return state;
+      return { ...state, review: { ...review, cardViews: { ...review.cardViews, [action.id]: next } } };
+    }
+
+    case SET_REVIEW_SETTINGS: {
+      const previous = state.review || normalizeReviewSettings();
+      const next = normalizeReviewSettings({ ...previous, cardViews: undefined, ...action.settings });
+      if (!Object.hasOwn(action.settings, 'cardViews')) next.cardViews = previous.cardViews;
+      if (JSON.stringify(next.orderingBySide) === JSON.stringify(previous.orderingBySide)) {
+        next.orderingBySide = previous.orderingBySide;
+      }
+      if (JSON.stringify(next.diagramMembers) === JSON.stringify(previous.diagramMembers)) {
+        next.diagramMembers = previous.diagramMembers;
+      }
+      if (JSON.stringify(next.scoreDisplay) === JSON.stringify(previous.scoreDisplay)) {
+        next.scoreDisplay = previous.scoreDisplay;
+      }
+      if (
+        next.owner === previous.owner &&
+        next.open === previous.open &&
+        next.height === previous.height &&
+        next.cardSizePercent === previous.cardSizePercent &&
+        next.orderingBySide === previous.orderingBySide &&
+        next.diagramMembers === previous.diagramMembers &&
+        next.scoreDisplay === previous.scoreDisplay &&
+        next.cardViews === previous.cardViews
+      )
+        return state;
+      return { ...state, review: { ...next, ligandGroups: previous.ligandGroups } };
+    }
+
+    case SET_REVIEW_OWNERSHIP:
+      return {
+        ...state,
+        review: {
+          ...(state.review || normalizeReviewSettings()),
+          ligandGroups: normalizeReviewOwnership(action.ownership)
+        }
+      };
+
     case constants.SET_LHS_IS_FULLY_RENDERED:
       return { ...state, lhsIsFullyRendered: action.isFullyRendered };
 
@@ -471,7 +532,15 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
       });
 
       return Object.assign({}, state, {
-        ...action.payload,
+        ...normalizeReviewSelection(action.payload),
+        reviewRevision: (state.reviewRevision || 0) + 1,
+        unifiedFilter: {
+          ...action.payload.unifiedFilter,
+          rhs: {
+            ...normalizeReviewSelection(action.payload).unifiedFilter.rhs,
+            resetVersion: (state.unifiedFilter?.rhs?.resetVersion || 0) + 1
+          }
+        },
         rhsPoseNavigationConfig: normalizeRhsPoseNavigationConfig(action.payload.rhsPoseNavigationConfig),
         fragmentDisplayList: [...newFraments],
         proteinList: [...newProteins],
@@ -677,13 +746,13 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
       return { ...state, lhs_displayAllMolecules: action.displayAllMolecules };
 
     case constants.SET_RHS_DISPLAY_ALL_MOLECULES:
-      return { ...state, rhs_displayAllMolecules: action.displayAllMolecules };
+      return { ...state, ...leaveRhsActiveOnly(state), rhs_displayAllMolecules: action.displayAllMolecules };
 
     case constants.SET_LHS_DISPLAY_UNTAGGED_MOLECULES:
       return { ...state, lhs_displayUntaggedMolecules: action.displayUntaggedMolecules };
 
     case constants.SET_RHS_DISPLAY_UNTAGGED_MOLECULES:
-      return { ...state, rhs_displayUntaggedMolecules: action.displayUntaggedMolecules };
+      return { ...state, ...leaveRhsActiveOnly(state), rhs_displayUntaggedMolecules: action.displayUntaggedMolecules };
 
     case constants.SET_LHS_TAG_DETAIL_VIEW:
       return { ...state, lhs_tagDetailView: action.tagDetailView };
@@ -695,13 +764,17 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
       return { ...state, lhs_selectedTagList: action.tagList };
 
     case constants.SET_RHS_SELECTED_TAGS:
-      return { ...state, rhs_selectedTagList: action.tagList };
+      return { ...state, ...leaveRhsActiveOnly(state), rhs_selectedTagList: action.tagList };
 
     case constants.APPEND_LHS_SELECTED_TAG:
       return { ...state, lhs_selectedTagList: [...new Set([...state.lhs_selectedTagList, action.item])] };
 
     case constants.APPEND_RHS_SELECTED_TAG:
-      return { ...state, rhs_selectedTagList: [...new Set([...state.rhs_selectedTagList, action.item])] };
+      return {
+        ...state,
+        ...leaveRhsActiveOnly(state),
+        rhs_selectedTagList: [...new Set([...state.rhs_selectedTagList, action.item])]
+      };
 
     case constants.REMOVE_LHS_SELECTED_TAG: {
       let filtered = new Set(state.lhs_selectedTagList);
@@ -736,7 +809,7 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
           filtered.delete(tagToDelete);
         }
       }
-      return { ...state, rhs_selectedTagList: [...filtered] };
+      return { ...state, ...leaveRhsActiveOnly(state), rhs_selectedTagList: [...filtered] };
     }
 
     case constants.SET_RESIZABLE_LAYOUT:
@@ -753,6 +826,28 @@ export function selectionReducers(state = INITIAL_STATE, action = {}) {
 
     case constants.SET_TOAST_MESSAGES:
       return { ...state, toastMessages: [...action.toastMessages] };
+
+    case constants.HIDE_INACTIVE_RHS_OBSERVATIONS:
+      return {
+        ...state,
+        rhs_selectedTagList: [],
+        rhs_displayAllMolecules: false,
+        rhs_displayUntaggedMolecules: false,
+        unifiedFilter: { ...state.unifiedFilter, rhs: action.model }
+      };
+
+    case constants.SHOW_ALL_RHS_OBSERVATIONS:
+      return {
+        ...state,
+        rhs_selectedTagList: action.tags,
+        rhs_displayAllMolecules: true,
+        rhs_displayUntaggedMolecules: false,
+        isCoordinateFilterAppliedRHS: false,
+        coordinateFilterResultsRHS: [],
+        sphereCoordinatesRHS: null,
+        coordinateRadiusRHS: '',
+        unifiedFilter: { ...state.unifiedFilter, rhs: action.model }
+      };
 
     case constants.SET_UNIFIED_FILTER_ITEM:
       const unifiedFilter = { ...state.unifiedFilter };

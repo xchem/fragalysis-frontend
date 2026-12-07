@@ -1,4 +1,5 @@
 import { MoorhenViewerAdapter } from './MoorhenViewerAdapter';
+import { MOORHEN_LIGAND_BATCH_SIZE as batchSize } from '../config/viewer';
 import { asViewerAdapter } from './viewerAdapterFactory';
 import { getMoorhenLigandFocus } from './moorhenAdapterUtils';
 import { copyRepresentationSettingsList } from './representationState';
@@ -13,7 +14,7 @@ import { loadObject as loadViewerObject, deleteObject as deleteViewerObject } fr
 import {
   MoorhenMap,
   MoorhenMolecule,
-  MoorhenMoleculeRepresentation,
+  MoleculeRepresentation as MoorhenMoleculeRepresentation,
   addMap,
   addMolecule,
   addVector,
@@ -40,25 +41,40 @@ import {
   setOrigin,
   setPositiveMapColours,
   setQuat,
-  setResetClippingFogging,
+  setAutoClip,
+  setAutoFog,
   setWidth,
   setZoom,
   setZoomWheelSensitivityFactor,
   showMap,
   showMolecule
-} from 'moorhen';
+} from 'moorhen/react-lib';
 
-jest.mock('moorhen', () => {
+jest.mock('moorhen/react-lib', () => {
   const action = type => payload => ({ type, payload });
   const MockMoorhenMap = jest.fn();
   MockMoorhenMap.autoReadMtz = jest.fn();
+  MockMoorhenMap.prototype.initialise = function() {
+    return this.initialiseNative();
+  };
+  MockMoorhenMap.loadToCootFromMapData = jest.fn(async (data, name, isDifference, instance, id) => {
+    const map = new MockMoorhenMap(instance);
+    await map.readCootData(data, name, isDifference);
+    map.uniqueId = id;
+    await MockMoorhenMap.prototype.initialise.call(map);
+    return map;
+  });
+  MockMoorhenMap.loadToCootFromMtzData = jest.fn();
+  MockMoorhenMap.loadToCootFromMtzFile = jest.fn();
 
   return {
     MoorhenReduxStore: {},
     MoorhenMolecule: jest.fn(),
-    MoorhenMoleculeRepresentation: jest.fn(function(style, cid) {
+    MoleculeRepresentation: jest.fn(function(style, cid) {
       this.setParentMolecule = molecule => {
-        Object.assign(this, molecule.testRepresentation, { style, cid, parentMolecule: molecule, visible: false });
+        Object.assign(this, molecule.testRepresentation, {
+          style, cid, parentMolecule: molecule, visible: false, bondOptions: molecule.defaultBondOptions
+        });
       };
     }),
     MoorhenMap: MockMoorhenMap,
@@ -72,6 +88,7 @@ jest.mock('moorhen', () => {
     removeVector: action('moorhen/removeVector'),
     setActiveMap: action('moorhen/setActiveMap'),
     setAmbient: action('moorhen/setAmbient'),
+    setDefaultBondSmoothness: action('moorhen/setDefaultBondSmoothness'),
     setDiffuse: action('moorhen/setDiffuse'),
     setSpecular: action('moorhen/setSpecular'),
     setSpecularPower: action('moorhen/setSpecularPower'),
@@ -89,9 +106,11 @@ jest.mock('moorhen', () => {
     setOrigin: action('moorhen/setOrigin'),
     setPositiveMapColours: action('moorhen/setPositiveMapColours'),
     setQuat: action('moorhen/setQuat'),
-    setResetClippingFogging: action('moorhen/setResetClippingFogging'),
+    setAutoClip: action('moorhen/setAutoClip'),
+    setAutoFog: action('moorhen/setAutoFog'),
     setWidth: action('moorhen/setWidth'),
     setZoom: action('moorhen/setZoom'),
+    setUseWebGPU: action('moorhen/setUseWebGPU'),
     setZoomWheelSensitivityFactor: action('moorhen/setZoomWheelSensitivityFactor'),
     showMap: action('moorhen/showMap'),
     showMolecule: action('moorhen/showMolecule')
@@ -103,9 +122,7 @@ const originalFetch = global.fetch;
 // Exercise cleanup from the installed package. A mock delete that clears a Set
 // cannot catch the difference between removing buffers and repainting the canvas.
 const installedMapCleanup = () => {
-  const bundle = fs.readFileSync(require.resolve('moorhen'), 'utf8');
-  const marker = bundle.lastIndexOf('sourceMappingURL=data:');
-  const sourceMap = JSON.parse(Buffer.from(bundle.slice(bundle.indexOf('base64,', marker) + 7), 'base64').toString());
+  const sourceMap = JSON.parse(fs.readFileSync(require.resolve('moorhen/react-lib') + '.map', 'utf8'));
   const source =
     sourceMap.sourcesContent[sourceMap.sources.findIndex(name => name.endsWith('/src/utils/MoorhenMap.ts'))];
   const compiled = ts.transpileModule(source, {
@@ -113,7 +130,7 @@ const installedMapCleanup = () => {
   });
   const exports = {};
   const dependencies = name =>
-    name.endsWith('/glRefSlice')
+    name.endsWith('/store')
       ? { setDisplayBuffers: payload => ({ type: 'glRef/setDisplayBuffers', payload }) }
       : {};
   // The installed class is trusted application code; its unrelated dependencies
@@ -122,66 +139,101 @@ const installedMapCleanup = () => {
   return exports.MoorhenMap.prototype;
 };
 
-// Use the installed renderer's frame scheduling: its animation outlives a
-// resolved molecule load and ignores new destinations while already animating.
-const installedCameraAnimation = requestFrame => {
-  const bundle = fs.readFileSync(require.resolve('moorhen'), 'utf8');
-  const marker = bundle.lastIndexOf('sourceMappingURL=data:');
-  const sourceMap = JSON.parse(Buffer.from(bundle.slice(bundle.indexOf('base64,', marker) + 7), 'base64').toString());
-  const source = sourceMap.sourcesContent[sourceMap.sources.findIndex(name => name.endsWith('/mgWebGL.tsx'))];
-  const methods = source.slice(
-    source.indexOf('    setOriginOrientationAndZoomFrame('),
-    source.indexOf('    calculateOriginDelta(')
-  );
-  const compiled = ts.transpileModule(`export class Camera { ${methods} }`, {
+// Execute the pinned controller, camera reconciler and slab math with a deterministic frame clock.
+let installedSources;
+const loadNativeModule = (suffix, dependencies = () => ({}), globals = {}) => {
+  if (!installedSources) installedSources = JSON.parse(fs.readFileSync(require.resolve('moorhen/react-lib') + '.map', 'utf8'));
+  const index = installedSources.sources.findIndex(name => name.endsWith(suffix));
+  if (index < 0) throw Error(suffix);
+  const compiled = ts.transpileModule(installedSources.sourcesContent[index], {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 }
   });
   const exports = {};
-  runInNewContext(compiled.outputText, {
-    exports,
-    requestAnimationFrame: requestFrame,
-    document,
-    CustomEvent,
-    // These fixtures only translate/zoom; both quaternion endpoints are equal.
-    quatSlerp: (oldQuat, newQuat) => newQuat,
-    quat4: { create: () => [0, 0, 0, -1], set: (out, ...values) => values.forEach((value, i) => { out[i] = value; }) }
-  });
-  return new exports.Camera();
+  runInNewContext(compiled.outputText, { exports, require: dependencies, document, CustomEvent, ...globals });
+  return exports;
 };
 
-const installedSceneRenderer = requestFrame => {
-  const bundle = fs.readFileSync(require.resolve('moorhen'), 'utf8');
-  const marker = bundle.lastIndexOf('sourceMappingURL=data:');
-  const sourceMap = JSON.parse(Buffer.from(bundle.slice(bundle.indexOf('base64,', marker) + 7), 'base64').toString());
-  const source = sourceMap.sourcesContent[sourceMap.sources.findIndex(name => name.endsWith('/mgWebGL.tsx'))];
-  const methods =
-    source.slice(source.indexOf('    set_clip_range('), source.indexOf('    setLightUniforms(')) +
-    source.slice(source.indexOf('    drawZoomFrame('), source.indexOf('    setZoom('));
-  const compiled = ts.transpileModule(`export class Scene { drawScene() {} ${methods} }`, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 }
+const installedCameraAnimation = requestFrame => {
+  const { quat } = require('gl-matrix');
+  const path = loadNativeModule('/utils/cameraPath.ts', () => quat);
+  const { CameraController } = loadNativeModule('/cameraController.ts', name =>
+    name.endsWith('cameraPath') ? path : quat
+  );
+  const controller = new CameraController({
+    origin: [1, 2, 3],
+    quat: [0, 0, 0, -1],
+    zoom: 0.5,
+    eyeDistance: 250,
+    clipFront: 8,
+    clipBack: 21,
+    fogFront: 8,
+    fogBack: 21
   });
-  const exports = {};
-  runInNewContext(compiled.outputText, { exports, requestAnimationFrame: requestFrame, document, CustomEvent });
-  return Object.assign(new exports.Scene(), {
+  let time = 0;
+  const renderer = { cameraController: controller, cameraPumpHandle: null, applySlabToRenderer() {} };
+  const native = loadNativeModule('/mgWebGLParts/cameraAnimations.ts', () => quat, {
+    performance: { now: () => time },
+    requestAnimationFrame: callback =>
+      requestFrame(timestamp => {
+        time = timestamp ?? time + 20;
+        controller.tick(time / 1000);
+        callback();
+      })
+  });
+  for (const [field, key] of [
+    ['origin', 'origin'],
+    ['myQuat', 'quat'],
+    ['zoom', 'zoom']
+  ]) {
+    Object.defineProperty(renderer, field, {
+      get: () => controller.liveState[key],
+      set: value => controller.writeLive({ [key]: value })
+    });
+  }
+  renderer.setOriginOrientationAndZoomAnimated = (...args) =>
+    native.setOriginOrientationAndZoomAnimated(renderer, ...args);
+  return renderer;
+};
+
+const installedSceneRenderer = () => {
+  const slab = loadNativeModule('/WebGLgComponents/slab.ts');
+  const state = { eyeDistance: 250 };
+  return {
     gl: {},
     fogClipOffset: 250,
     zoom: 1,
-    nAnimationFrames: 2,
+    drawScene() {},
     gl_clipPlane0: new Float32Array([0, 0, -1, 0]),
-    gl_clipPlane1: new Float32Array([0, 0, 1, 0])
-  });
+    gl_clipPlane1: new Float32Array([0, 0, 1, 0]),
+    setCameraSlab(changes) {
+      const result = slab.slabFromCamera(Object.assign(state, changes));
+      this.gl_clipPlane0[3] = result.clipPlane0W;
+      this.gl_clipPlane1[3] = result.clipPlane1W;
+      this.gl_fog_start = result.fogStart;
+      this.gl_fog_end = result.fogEnd;
+    },
+    set_clip_range(near, far) {
+      this.setCameraSlab(slab.clipOffsets(near, far));
+    },
+    set_fog_range(near, far) {
+      this.setCameraSlab(slab.fogOffsets(this.fogClipOffset, near, far));
+    }
+  };
 };
 
 const createStore = () => {
   const state = {
-    sceneSettings: { backgroundColor: [0, 0, 0, 1], defaultBondSmoothness: 2 },
+    sceneSettings: { origin: [1, 2, 3], zoom: 0.5, backgroundColor: [0, 0, 0, 1], defaultBondSmoothness: 2 },
     molecules: { visibleMolecules: [] },
     maps: [],
     mapContourSettings: { visibleMaps: [] },
     glRef: { origin: [1, 2, 3], quat: [0, 0, 0, -1], zoom: 0.5 }
   };
 
-  return { dispatch: jest.fn(), getState: jest.fn(() => state), state };
+  const dispatch = jest.fn(action => {
+    if (action.type === 'moorhen/setDefaultBondSmoothness') state.sceneSettings.defaultBondSmoothness = action.payload;
+  });
+  return { dispatch, getState: jest.fn(() => state), state };
 };
 
 const createNativeRepresentation = (id = 'rep-1') => ({
@@ -214,7 +266,7 @@ const createMolecule = (molNo = 1) => {
     name: 'unnamed',
     representations: [],
     moleculeDiameter: 20,
-    defaultBondOptions: {},
+    defaultBondOptions: { width: 0.1, atomRadiusBondRatio: 2, smoothness: 2 },
     defaultColourRules: [],
     testRepresentation: representation,
     drawSymmetry: jest.fn(async () => {}),
@@ -255,27 +307,10 @@ const createMap = (molNo = 2) => ({
   hideMapContour: jest.fn(),
   centreOnMap: jest.fn(() => Promise.resolve()),
   delete: jest.fn(() => Promise.resolve()),
-  loadToCootFromMapData: jest.fn(function(data, name, isDifference) {
+  initialiseNative: jest.fn(async () => {}),
+  readCootData: jest.fn(function(data, name, isDifference) {
     this.molNo = molNo;
     this.isDifference = isDifference;
-    return Promise.resolve(this);
-  }),
-  loadToCootFromMapFile: jest.fn(function(file, isDifference) {
-    this.molNo = molNo;
-    this.isDifference = isDifference;
-    return Promise.resolve(this);
-  }),
-  loadToCootFromMapURL: jest.fn(function(url, name, isDifference) {
-    this.molNo = molNo;
-    this.isDifference = isDifference;
-    return Promise.resolve(this);
-  }),
-  loadToCootFromMtzData: jest.fn(function() {
-    this.molNo = molNo;
-    return Promise.resolve(this);
-  }),
-  loadToCootFromMtzFile: jest.fn(function() {
-    this.molNo = molNo;
     return Promise.resolve(this);
   }),
   loadToCootFromMtzURL: jest.fn(function() {
@@ -294,7 +329,7 @@ const createAdapter = ({ molecule = createMolecule().molecule, map = createMap()
   MoorhenMap.mockImplementation(() => map);
 
   return {
-    adapter: new MoorhenViewerAdapter({ commandCentre, glRef, store, monomerLibraryPath: '/monomers' }),
+    adapter: new MoorhenViewerAdapter({ instance: { store, commandCentre: commandCentre.current }, commandCentre, glRef, store }),
     canvas,
     commandCentre,
     glRef,
@@ -303,6 +338,152 @@ const createAdapter = ({ molecule = createMolecule().molecule, map = createMap()
     store
   };
 };
+
+describe('native bulk ligand loading', () => {
+  const request = (adapter, name, representations) =>
+    adapter.loadObject({
+      target: { OBJECT_TYPE: 'LIGAND', name, sdf_info: name, colour: '#123456' },
+      object_name: name,
+      bulkLigand: true,
+      representations
+    });
+
+  const batch = ({ failAfterPublish = false } = {}) => {
+    const { adapter } = createAdapter();
+    const instance = adapter.instance;
+    const native = new Map();
+    const original = jest.fn(async () => 'external representation');
+    MoorhenMoleculeRepresentation.create = original;
+    instance.getMolecule = id => native.get(id);
+    const cootCommandList = jest.fn(async commands => ({
+      data: {
+        resultList: commands.map(({ commandArgs: [name] }) => ({
+          result:
+            name === 'invalid'
+              ? { status: 'Exception' }
+              : {
+                  status: 'Completed',
+                  result: { first: 'HETATM ' + name, second: 'dictionary ' + name }
+                }
+        }))
+      }
+    }));
+    Object.assign(instance.commandCentre, { cootCommandList });
+    instance.files = {
+      batchLoadLigands: jest.fn(async sources => {
+        const loaded = [],
+          failed = [];
+        await MoorhenMoleculeRepresentation.create({ molecule: { name: 'external', moorhenInstance: instance } });
+        for (const { file, metadata } of sources) {
+          if (metadata.observation === 'undrawn') {
+            failed.push({ fileName: file.name, error: 'native drawing failed' });
+            continue;
+          }
+          const { molecule } = createMolecule(native.size + 1);
+          Object.assign(molecule, {
+            name: file.name.slice(0, -4),
+            moorhenInstance: instance,
+            addDict: jest.fn(async () => {})
+          });
+          await MoorhenMoleculeRepresentation.create({ molecule });
+          native.set(molecule.uniqueId, molecule);
+          loaded.push({ fileName: file.name, uniqueID: molecule.uniqueId });
+        }
+        if (failAfterPublish) throw Error('file-loaded callback failed');
+        return { loaded, failed };
+      })
+    };
+    return { adapter, instance, native, original };
+  };
+
+  it('coalesces ready files, acknowledges partial failure, and orders removal after publication', async () => {
+    expect.hasAssertions();
+    const { adapter, instance, original, native } = batch();
+    const rhsStyle = [{ type: 'licorice', params: { radiusSize: 0.11 }, lastKnownID: 'custom' }];
+    const loading = ['one', 'invalid', 'two', 'undrawn'].map(name =>
+      request(adapter, name, name === 'two' ? rhsStyle : undefined)
+    );
+    const removal = adapter.removeObjects('one');
+    const results = await Promise.allSettled(loading);
+    await removal;
+    expect(results.map(result => result.status)).toStrictEqual(['fulfilled', 'rejected', 'fulfilled', 'rejected']);
+    expect(results[3].reason.message).toBe('native drawing failed');
+    expect(instance.files.batchLoadLigands).toHaveBeenCalledTimes(1);
+    const [sources, options] = instance.files.batchLoadLigands.mock.calls[0];
+    expect(sources.map(source => source.metadata.observation)).toStrictEqual(['one', 'two', 'undrawn']);
+    expect(options.centre).toBe(false);
+    expect(original).toHaveBeenCalledTimes(1);
+    expect(MoorhenMoleculeRepresentation.create).toBe(original);
+    expect(adapter.getObject('one')).toBeUndefined();
+    const [one, two] = native.values();
+    expect(one.delete).toHaveBeenCalledTimes(1);
+    expect(one.addDict).toHaveBeenCalledWith('dictionary one');
+    expect(two.addDict).toHaveBeenCalledWith('dictionary two');
+    expect(adapter.getObject('two')).toBe(two);
+    expect(results[0].value[0].params.radiusSize).toBe(0.2);
+    expect(results[2].value[0]).toMatchObject({
+      lastKnownID: 'custom',
+      params: { color: '#123456', radiusSize: 0.11 }
+    });
+    await adapter.destroy();
+    expect(two.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends full groups immediately, collects downloads during an active batch, and flushes a partial tail', async () => {
+    expect.hasAssertions();
+    jest.useFakeTimers();
+    const { adapter, instance } = batch();
+    const load = instance.files.batchLoadLigands.getMockImplementation();
+    let releaseFirst;
+    const firstBatch = new Promise(resolve => {
+      releaseFirst = resolve;
+    });
+    instance.files.batchLoadLigands.mockImplementationOnce(async (...args) => {
+      await firstBatch;
+      return load(...args);
+    });
+    try {
+      const twoFullBatches = 2 * batchSize;
+      const pending = Array.from({ length: twoFullBatches + 3 }, (_, i) => request(adapter, `ligand-${i}`));
+      const sizes = () => instance.files.batchLoadLigands.mock.calls.map(([sources]) => sources.length);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(sizes()).toStrictEqual([batchSize]);
+      await jest.advanceTimersByTimeAsync(200);
+      expect(sizes()).toStrictEqual([batchSize]);
+      releaseFirst();
+      await pending[0];
+      expect(adapter.objectsByName.size).toBe(Math.min(batchSize, 20));
+      await jest.advanceTimersByTimeAsync(30);
+      await Promise.all(pending.slice(0, twoFullBatches));
+      expect(sizes()).toStrictEqual([batchSize, batchSize]);
+      await jest.runAllTimersAsync();
+      await Promise.all(pending);
+      expect(sizes()).toStrictEqual([batchSize, batchSize, 3]);
+      expect(adapter.objectsByName.size).toBe(pending.length);
+    } finally {
+      releaseFirst();
+      jest.useRealTimers();
+    }
+  });
+
+  it('rejects waiting coordinates on teardown without starting their native batch', async () => {
+    expect.hasAssertions();
+    const { adapter, instance } = batch();
+    const pending = request(adapter, 'waiting');
+    expect(adapter.batchQueue).toHaveLength(1);
+    await Promise.all([expect(pending).rejects.toThrow('destroyed'), adapter.destroy()]);
+    expect(instance.files.batchLoadLigands).not.toHaveBeenCalled();
+  });
+
+  it('disposes published molecules when the native API throws after drawing', async () => {
+    expect.hasAssertions();
+    const { adapter, original, native } = batch({ failAfterPublish: true });
+    await expect(request(adapter, 'one')).rejects.toThrow('file-loaded callback failed');
+    expect([...native.values()][0].delete).toHaveBeenCalledTimes(1);
+    expect(adapter.getObject('one')).toBeUndefined();
+    expect(MoorhenMoleculeRepresentation.create).toBe(original);
+  });
+});
 
 describe('moorhen scene settings', () => {
   it('drains a native background redraw before deleting its molecule and skips callbacks queued after disposal starts', async () => {
@@ -373,7 +554,7 @@ describe('moorhen scene settings', () => {
         fogFar: 100
       });
       expect(renderer.background_colour).toStrictEqual([1, 1, 1, 1]);
-      expect(store.dispatch).toHaveBeenCalledWith(setResetClippingFogging(false));
+      expect(store.dispatch).toHaveBeenCalledWith(setAutoClip(false));
       expect(store.dispatch).toHaveBeenCalledWith(setClipStart(20));
       expect(store.dispatch).toHaveBeenCalledWith(setClipEnd(20));
       expect(store.dispatch).toHaveBeenCalledWith(setFogStart(230));
@@ -402,8 +583,7 @@ describe('moorhen scene settings', () => {
   it('keeps drawer planes during native zoom frames, updates geometry bounds, and restores the original draw on teardown', async () => {
     expect.hasAssertions();
     const { adapter, glRef, store } = createAdapter();
-    const frames = [];
-    const renderer = installedSceneRenderer(callback => frames.push(callback));
+    const renderer = installedSceneRenderer();
     const painted = [];
     jest
       .spyOn(renderer, 'drawScene')
@@ -414,8 +594,10 @@ describe('moorhen scene settings', () => {
     try {
       adapter.setParameters({ clipNear: 0, clipFar: 100, clipDist: 5, fogNear: 0, fogFar: 100 });
       painted.length = 0;
-      renderer.drawZoomFrame(1, 0.5, 0);
-      while (frames.length) frames.shift()();
+      for (const zoom of [1, 0.75, 0.5]) {
+        renderer.zoom = zoom;
+        renderer.drawScene();
+      }
       expect(painted).toStrictEqual([
         [-230, 230, 270],
         [-230, 230, 270],
@@ -471,10 +653,9 @@ describe('snapshot camera animation', () => {
       handleOriginUpdated: jest.fn(() => document.dispatchEvent(new CustomEvent('originUpdate')))
     });
     glRef.current = renderer;
-    adapter.installCameraAnimationGuard();
     store.dispatch.mockImplementation(action => {
       const key = { 'moorhen/setOrigin': 'origin', 'moorhen/setQuat': 'quat', 'moorhen/setZoom': 'zoom' }[action.type];
-      if (key) store.state.glRef[key] = action.payload;
+      if (key) store.state[key === 'quat' ? 'glRef' : 'sceneSettings'][key] = action.payload;
     });
     store.dispatch.mockClear();
     return { ...fixture, renderer };
@@ -495,6 +676,47 @@ describe('snapshot camera animation', () => {
   // Restore the globals installed for each test.
   // eslint-disable-next-line jest/no-hooks
   afterEach(() => jest.restoreAllMocks());
+
+  it('keeps the ligand fit as the camera destination while native clip and fog updates draw intermediate frames', async () => {
+    expect.hasAssertions();
+    const { adapter, renderer, store, molecule } = camera();
+    const { clipOffsets, fogOffsets } = loadNativeModule('/WebGLgComponents/slab.ts');
+    const controller = renderer.cameraController;
+    renderer.set_clip_range = (near, far) => controller.writeLive(clipOffsets(near, far));
+    renderer.set_fog_range = (near, far) => controller.writeLive(fogOffsets(250, near, far));
+    const echoViewToStore = jest.fn(() => {
+      store.dispatch(setOrigin([...renderer.origin]));
+      store.dispatch(setZoom(renderer.zoom));
+    });
+    renderer.echoViewToStore = echoViewToStore;
+    const unsubscribe = controller.subscribe(() => renderer.echoViewToStore());
+    try {
+      adapter.setParameters({ clipNear: 0, clipFar: 100, clipDist: 5, fogNear: 0, fogFar: 100 });
+      const origin = [-5, -14, -4];
+      molecule.centreOn.mockImplementation(async () => store.dispatch(setOrigin(origin)));
+      molecule.moleculeDiameter = 10;
+      adapter.centerZoomScaleByObject.set(molecule, 1.8);
+      await adapter.centerOn(molecule);
+      const zoom = 0.45;
+      const scene = store.state.sceneSettings;
+      renderer.setOriginOrientationAndZoomAnimated(scene.origin, renderer.myQuat, scene.zoom);
+      advance(0);
+      advance(125);
+      expect(renderer.origin).not.toEqual(origin);
+      expect(store.state.sceneSettings).toMatchObject({ origin, zoom });
+      advance(300);
+      await Promise.resolve();
+      expect(renderer.origin).toEqual(origin);
+      expect(renderer.zoom).toBeCloseTo(zoom);
+      // A real camera edit must still reach the store after centering.
+      controller.writeLive({ origin: [9, 8, 7] });
+      expect(store.state.sceneSettings.origin).toEqual([9, 8, 7]);
+    } finally {
+      unsubscribe();
+      await adapter.destroy();
+    }
+    expect(renderer.echoViewToStore).toBe(echoViewToStore);
+  });
 
   it('uses elapsed time across irregular frames and publishes the final camera only after drawing', async () => {
     expect.hasAssertions();
@@ -517,8 +739,8 @@ describe('snapshot camera animation', () => {
     advance(1437);
     expect(await pending).toStrictEqual({ status: 'completed' });
     expect(renderer.origin).toStrictEqual([11, 12, 13]);
-    expect(store.state.glRef).toStrictEqual({ origin: [11, 12, 13], quat: [0, 0, -1, 0], zoom: 1.5 });
-    expect(store.state.glRef.origin).not.toBe(renderer.origin);
+    expect({ ...store.state.glRef, ...store.state.sceneSettings }).toMatchObject({ origin: [11, 12, 13], quat: [0, 0, -1, 0], zoom: 1.5 });
+    expect(store.state.sceneSettings.origin).not.toBe(renderer.origin);
     expect(renderer.animating).toBe(false);
     expect(frames.size).toBe(0);
     expect(changed).toHaveBeenCalledTimes(2);
@@ -558,7 +780,7 @@ describe('snapshot camera animation', () => {
     const dispatch = store.dispatch.getMockImplementation();
     store.dispatch.mockImplementation(action => {
       dispatch(action);
-      const state = store.state.glRef;
+      const state = { ...store.state.glRef, ...store.state.sceneSettings };
       renderer.setOriginOrientationAndZoomAnimated(state.origin, state.quat, state.zoom);
     });
     const pending = adapter.animateOrientation({ origin: [11, 12, 13], zoom: 1.5 });
@@ -567,7 +789,7 @@ describe('snapshot camera animation', () => {
     await pending;
     expect(frames.size).toBe(0);
     expect(renderer.animating).toBe(false);
-    expect(store.state.glRef.origin).toStrictEqual(renderer.origin);
+    expect(store.state.sceneSettings.origin).toStrictEqual(renderer.origin);
   });
 
   it('invalidates already queued native frames and ignores native store animation requests during the transition', async () => {
@@ -587,7 +809,7 @@ describe('snapshot camera animation', () => {
     expect(frames.size).toBe(0);
     // Ordinary native camera requests still work after releasing ownership.
     renderer.setOriginOrientationAndZoomAnimated([20, 21, 22], [0, 0, 0, -1], 2);
-    for (let i = 0; i < 15; i++) advance(600 + i * 16);
+    for (let i = 0; i < 20; i++) advance(600 + i * 16);
     expect(renderer.origin).toStrictEqual([20, 21, 22]);
   });
 
@@ -614,7 +836,7 @@ describe('snapshot camera animation', () => {
     advance(200);
     canvas.dispatchEvent(new Event(event));
     expect(await pending).toStrictEqual({ status: 'interrupted' });
-    expect(store.state.glRef.origin).toStrictEqual([6, 7, 8]);
+    expect(store.state.sceneSettings.origin).toStrictEqual([6, 7, 8]);
     renderer.origin = [2, 4, 6];
     advance(500);
     expect(renderer.origin).toStrictEqual([2, 4, 6]);
@@ -666,30 +888,31 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const { adapter, glRef, store, commandCentre } = createAdapter();
     const frames = [];
     const renderer = installedCameraAnimation(callback => frames.push(callback));
+    const drawScene = jest.fn();
     Object.assign(renderer, {
       origin: [1, 2, 3], myQuat: [0, 0, 0, -1], zoom: 0.5,
-      drawScene: jest.fn(), handleOriginUpdated: jest.fn(),
+      drawScene, handleOriginUpdated: jest.fn(),
       setOrigin: jest.fn(function(origin) { this.origin = origin; }),
       setZoom: jest.fn(function(zoom) { this.zoom = zoom; }),
       setQuat: jest.fn(function(quat) { this.myQuat = quat; this.drawScene(); })
     });
     glRef.current = renderer;
-    store.state.glRef.origin = [10, 20, 30];
+    store.state.sceneSettings.origin = [10, 20, 30];
     renderer.setOriginOrientationAndZoomAnimated([10, 20, 30], [0, 0, 0, -1], 0.5);
     expect(adapter.prepareInitialView()).toBe(false);
     expect(renderer.setOrigin).not.toHaveBeenCalled();
 
     // The ligand's fitted camera supersedes the protein while its tween runs.
-    store.state.glRef.origin = [40, 50, 60];
-    store.state.glRef.zoom = 0.2;
+    store.state.sceneSettings.origin = [40, 50, 60];
+    store.state.sceneSettings.zoom = 0.2;
     renderer.setOriginOrientationAndZoomAnimated([40, 50, 60], [0, 0, 0, -1], 0.2);
-    for (let i = 0; i < 14; i += 1) {
-      frames.shift()();
-      expect(adapter.prepareInitialView()).toBe(false);
-    }
     frames.shift()();
+    expect(adapter.prepareInitialView()).toBe(false);
+    while (frames.length) frames.shift()();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(renderer.animating).toBe(false);
-    expect(renderer.origin).toEqual([10, 20, 30]);
+    expect(renderer.origin).toStrictEqual([40, 50, 60]);
 
     let finishLoad;
     const pending = adapter.runObjectOperation('late-map', () => new Promise(resolve => { finishLoad = resolve; }));
@@ -699,15 +922,55 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     commandCentre.current.activeMessages.push({ id: 'contour' });
     expect(adapter.prepareInitialView()).toBe(false);
     commandCentre.current.activeMessages = [];
+    // A store change between native animation and first reveal still needs reconciling.
+    renderer.origin = [39, 50, 60];
     expect(adapter.prepareInitialView()).toBe(false);
     expect(renderer.setOrigin).toHaveBeenCalledWith([40, 50, 60], false, false);
     expect(renderer.zoom).toBe(0.2);
-    expect(renderer.drawScene).toHaveBeenCalled();
+    expect(drawScene).toHaveBeenCalled();
     expect(adapter.prepareInitialView()).toBe(true);
     expect(frames).toHaveLength(0);
     expect(renderer.setOrigin).toHaveBeenCalledTimes(1);
     adapter.destroyed = true;
     expect(adapter.prepareInitialView()).toBe(false);
+  });
+
+  it('uses WebGL and paints the selected background when native settings or a late canvas arrive', async () => {
+    const store = createStore();
+    store.state.sceneSettings.useWebGPU = true;
+    const glRef = { current: null };
+    const adapter = new MoorhenViewerAdapter({
+      commandCentre: { current: {} },
+      glRef,
+      store,
+      containerElement: { clientWidth: 400, clientHeight: 300 }
+    });
+    expect(store.dispatch).toHaveBeenCalledWith({ type: 'moorhen/setUseWebGPU', payload: false });
+    const draw = jest.fn(function() { return this.background_colour; });
+    const renderer = { resize: jest.fn(), drawScene: draw, background_colour: [1, 1, 1, 1] };
+    glRef.current = renderer;
+    adapter.resize();
+    expect(draw.mock.results[0].value).toEqual([0, 0, 0, 1]);
+    adapter.setParameters({ backgroundColor: '#804020' });
+    renderer.background_colour = [1, 1, 1, 1];
+    expect(renderer.drawScene()).toEqual([128 / 255, 64 / 255, 32 / 255, 1]);
+    await adapter.destroy();
+    expect(renderer.drawScene).toBe(draw);
+  });
+
+  it('honours smoothness chosen after startup and per-representation radius overrides', async () => {
+    const { adapter, store, molecule } = createAdapter();
+    expect(store.state.sceneSettings.defaultBondSmoothness).toBe(1);
+    store.state.sceneSettings.defaultBondSmoothness = 2;
+    const [handle] = await adapter.loadObject({
+      target: { OBJECT_TYPE: 'HIT_PROTEIN', name: 'saved-sidechains', prot_url: 'ATOM\n' },
+      representations: [{ type: 'line', params: { atomRadiusBondRatio: 1.6, linewidth: 2.4 } }]
+    });
+    expect(molecule.defaultBondOptions).toMatchObject({ atomRadiusBondRatio: 1, smoothness: 2 });
+    expect(handle.nativeRepresentation.setBondOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ atomRadiusBondRatio: 1.6, smoothness: 2, width: 0.12 })
+    );
+    await adapter.destroy();
   });
 
   it('requires a runtime and is recovered by the generic adapter factory', () => {
@@ -764,6 +1027,41 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(store.state.sceneSettings).toMatchObject({ width: 1200, height: 760 });
   });
 
+  it('frees the Gemmi model after the individual reader rejects a ligand', async () => {
+    expect.hasAssertions();
+    const { adapter, molecule } = createAdapter();
+    Object.assign(molecule, { forget: jest.fn() });
+    molecule.loadToCootFromString.mockRejectedValueOnce(Error('invalid coordinates'));
+    await expect(adapter.loadMolecule('invalid', { fromString: true })).rejects.toThrow('invalid coordinates');
+    expect(molecule.forget).toHaveBeenCalledTimes(1);
+    expect(molecule.delete).not.toHaveBeenCalled();
+  });
+
+  it('drains owned work before the beta provider closes its worker, including repeated cleanup', async () => {
+    expect.hasAssertions();
+    const { store, glRef, commandCentre } = createAdapter();
+    const cleanup = jest.fn();
+    const instance = { store, cleanup };
+    const adapter = new MoorhenViewerAdapter({ instance, commandCentre, glRef });
+    let complete;
+    adapter.runObjectOperation('in flight', () => new Promise(resolve => { complete = resolve; }));
+    const first = instance.cleanup();
+    expect(instance.cleanup()).toBe(first);
+    expect(cleanup).not.toHaveBeenCalled();
+    complete();
+    await first;
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads a versionless MDL counts line through the coordinate-preserving MOL reader', async () => {
+    expect.hasAssertions();
+    const { adapter, molecule } = createAdapter();
+    const sdf = '2AN\n  ModelServer 0.9.13\n\n  1  0  0  0  0  0  0  0  0  0  0\n    1.0000    2.0000    3.0000 C\nM  END\n';
+    await adapter.loadMolecule(sdf, { name: 'reference', fromString: true });
+    expect(molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'reference.mol' }));
+    expect(molecule.loadToCootFromString).not.toHaveBeenCalled();
+  });
+
   it('loads protein and ligand molecules with mapped styles and selections', async () => {
     const first = createMolecule();
     const { adapter, store } = createAdapter({ molecule: first.molecule });
@@ -774,14 +1072,13 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       color: '#224466'
     });
 
-    expect(MoorhenMolecule).toHaveBeenCalledWith(expect.any(Object), expect.any(Object), store, '/monomers');
+    expect(MoorhenMolecule).toHaveBeenCalledWith(adapter.instance);
     expect(first.molecule.loadToCootFromURL).toHaveBeenCalledWith('/models/tutorial.pdb', 'tutorial', undefined);
-    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CRs', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CRs', '/*/*/*/*', expect.anything());
     expect(first.representation.addColourRule).toHaveBeenCalledWith(
       'chain',
       '/*/*/*/*',
       '#224466',
-      ['/*/*/*/*', '#224466'],
       false,
       true
     );
@@ -797,7 +1094,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       center: true
     });
     expect(ligand.molecule.loadToCootFromString).toHaveBeenCalledWith('ligand sdf', 'ligand');
-    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CBs', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CBs', '/*/*/*/*', expect.anything());
     expect(ligand.representation.setBondOptions).toHaveBeenCalledWith(
       expect.objectContaining({ width: 0.2, atomRadiusBondRatio: 2, smoothness: 3 })
     );
@@ -806,7 +1103,6 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       'chain',
       '/*/*/*/*',
       '#abcdef',
-      ['/*/*/*/*', '#abcdef'],
       false,
       false
     );
@@ -825,12 +1121,12 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       object_name: 'right-side-ligand',
       markAsRightSideLigand: true
     });
-    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CBs', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CBs', '/*/*/*/*', expect.anything());
     expect(rightSideRepresentations[0].params).toEqual(
       expect.objectContaining({ multipleBond: true, radiusSize: 0.11 })
     );
     expect(rightSideLigand.representation.setBondOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ width: 0.11 })
+      expect.objectContaining({ width: 0.11, atomRadiusBondRatio: 1, smoothness: 1 })
     );
   });
 
@@ -899,7 +1195,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
   });
 
   it.each([
-    ['HIT_PROTEIN', '/hit-protein.pdb', 2.4, 0.12],
+    ['HIT_PROTEIN', '/hit-protein.pdb', 1.3, 0.065],
     ['ARTEFACTS', '/artefacts.pdb', 1.2, 0.06]
   ])(
     'removes bound ligand records from %s and uses a restrained sidechain width',
@@ -942,9 +1238,11 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       expect(loadedPdb).toContain('HOH');
       expect(loadedPdb).not.toContain('CONECT');
       expect(protein.molecule.mergeMolecules).not.toHaveBeenCalled();
-      expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CBs', '/*/*/*/*', expect.anything(), expect.anything());
+      expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('CBs', '/*/*/*/*', expect.anything());
       expect(representations[0].params).toEqual(expect.objectContaining({ linewidth, sele: '/0' }));
-      expect(protein.representation.setBondOptions.mock.calls[0][0].width).toBeCloseTo(width);
+      expect(protein.representation.setBondOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ width, atomRadiusBondRatio: 1, smoothness: 1 })
+      );
     }
   );
 
@@ -961,7 +1259,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
 
     expect(protein.molecule.mergeMolecules).toHaveBeenCalledWith([ligand.molecule], false, false);
     expect(ligand.molecule.delete).toHaveBeenCalledTimes(1);
-    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('allHBonds', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('allHBonds', '/*/*/*/*', expect.anything());
     expect(protein.molecule.centreOn).not.toHaveBeenCalled();
     expect(representations).toHaveLength(1);
   });
@@ -994,16 +1292,37 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       object_name: 'surface'
     });
 
-    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('MolecularSurface', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('MolecularSurface', '/*/*/*/*', expect.anything());
     expect(surface.representation.setNonCustomOpacity).toHaveBeenCalledWith(0.74);
     expect(representations[0].params.sele).toBe('polymer');
+  });
+
+  it('rejects a truncated CCP4 header before allocating a native map', async () => {
+    const { adapter } = createAdapter();
+    await expect(adapter.loadMap(new Uint8Array(100), { name: 'truncated' })).rejects.toThrow('Incomplete CCP4 header');
+    expect(MoorhenMap.loadToCootFromMapData).not.toHaveBeenCalled();
+  });
+
+  it('uses the beta static MTZ readers for columns supplied with a file or bytes', async () => {
+    const map = createMap();
+    map.molNo = 7;
+    const { adapter } = createAdapter();
+    const columns = { F: 'FWT', PHI: 'PHWT' };
+    const data = new Uint8Array(16);
+    const file = new File([data], 'columns.mtz');
+    MoorhenMap.loadToCootFromMtzFile.mockResolvedValueOnce(map);
+    await adapter.loadMap(file, { name: 'columns', selectedColumns: columns });
+    expect(MoorhenMap.loadToCootFromMtzFile).toHaveBeenCalledWith(file, columns, adapter.instance);
+    MoorhenMap.loadToCootFromMtzData.mockResolvedValueOnce(map);
+    await adapter.loadMap(data, { name: 'bytes', selectedColumns: columns });
+    expect(MoorhenMap.loadToCootFromMtzData).toHaveBeenCalledWith(data, 'bytes', columns, adapter.instance);
   });
 
   it('loads maps and translates density appearance controls', async () => {
     const map = createMap();
     const { adapter, store } = createAdapter({ map });
 
-    await adapter.loadMap(new Uint8Array([1, 2, 3]), {
+    await adapter.loadMap(new Uint8Array(1024), {
       name: 'difference-map',
       isDifference: true,
       parameters: {
@@ -1054,7 +1373,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
 
     expect(global.fetch).toHaveBeenCalledWith('/sigmaa.ccp4', { credentials: 'same-origin' });
     expect(bytes).toStrictEqual(original);
-    const nativeBytes = map.loadToCootFromMapData.mock.calls[0][0];
+    const nativeBytes = map.readCootData.mock.calls[0][0];
     expect(new DataView(nativeBytes.buffer).getFloat32(49 * 4, true)).toBe(0);
     expect(map.showOnLoad).toBe(false);
     expect(map.isOriginLocked).toBe(false);
@@ -1077,9 +1396,9 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     adapter.setRepresentationParameters(handle, { boxSize: 5, isolevel: 2 });
     await handle.ready;
     const draw = nativeDraw.mock.calls[2];
-    expect(draw[0]).toBeCloseTo(-store.state.glRef.origin[0] + 5.863);
-    expect(draw[1]).toBeCloseTo(-store.state.glRef.origin[1] - 4.477);
-    expect(draw[2]).toBeCloseTo(-store.state.glRef.origin[2] + 5.351);
+    expect(draw[0]).toBeCloseTo(-store.state.sceneSettings.origin[0] + 5.863);
+    expect(draw[1]).toBeCloseTo(-store.state.sceneSettings.origin[1] - 4.477);
+    expect(draw[2]).toBeCloseTo(-store.state.sceneSettings.origin[2] + 5.351);
     expect(draw[3]).toBe(5);
     expect(draw[4]).toBeCloseTo(-0.0257808287 + 2 * 0.3640211523);
   });
@@ -1111,6 +1430,30 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(draw).toHaveBeenCalledTimes(4);
   });
 
+  it('cancels an event-only density download and drains its queued removal before the next load', async () => {
+    expect.hasAssertions();
+    const { adapter, map } = createAdapter();
+    const controller = new AbortController();
+    const target = { OBJECT_TYPE: 'DENSITY', name: 'inspiration-event-2', render_event: true, event_url: '/2.ccp4' };
+    const fetchMap = jest.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('Cancelled event map')), { once: true });
+    }));
+    global.fetch = fetchMap;
+    const loading = adapter.loadObject({ target, fetchOptions: { signal: controller.signal } });
+    expect(fetchMap).toHaveBeenCalledWith('/2.ccp4', { credentials: 'same-origin', signal: controller.signal });
+    const removing = adapter.removeObjects(target.name);
+    controller.abort();
+    fetchMap.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => createCcp4Map().buffer });
+    const next = adapter.loadObject({ target });
+    await expect(loading).rejects.toThrow('Cancelled event map');
+    await removing;
+    await next;
+    expect(adapter.getObject(target.name)).toBe(map);
+    await adapter.removeObjects(target.name);
+    expect(map.delete).toHaveBeenCalledTimes(1);
+    expect(adapter.getObject(target.name)).toBeUndefined();
+  });
+
   it('drains native map redraws and prevents delayed callbacks recreating deleted buffers', async () => {
     expect.hasAssertions();
     const map = createMap();
@@ -1120,7 +1463,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     map.delete.mockImplementation(async () => buffers.clear());
     nativeDraw.mockImplementation(function() { this.setupContourBuffers([]); return Promise.resolve(); });
     const { adapter } = createAdapter({ map });
-    await adapter.loadMap(new Uint8Array([1]), { name: 'density' });
+    await adapter.loadMap(new Uint8Array(1024), { name: 'density' });
     expect(buffers.size).toBe(1);
     let finish;
     nativeDraw.mockImplementationOnce(async function() {
@@ -1153,7 +1496,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       map.hideMapContour = native.hideMapContour;
       map.clearBuffersOfStyle = native.clearBuffersOfStyle;
       map.store = store;
-      map.commandCentre = commandCentre;
+      map.commandCentre = commandCentre.current;
       map.displayObjects = { Coot: [] };
       Object.assign(commandCentre.current, { cootCommand: jest.fn(() => Promise.resolve()) });
       const proteinBuffer = { id: 'protein' };
@@ -1173,7 +1516,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
           frame = store.state.glRef.displayBuffers.map(buffer => buffer.id);
         })
       });
-      await adapter.loadMap(new Uint8Array([1]), { name });
+      await adapter.loadMap(new Uint8Array(1024), { name });
       expect(frame).toStrictEqual(['protein', name]);
 
       // The native map manager uses this same method for visibility/opacity edits.
@@ -1201,7 +1544,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const error = new Error('Native contour failed');
     map.doCootContour.mockRejectedValueOnce(error);
     const { adapter } = createAdapter({ map });
-    await expect(adapter.loadMap(new Uint8Array([1]), { name: 'failed-map' })).rejects.toBe(error);
+    await expect(adapter.loadMap(new Uint8Array(1024), { name: 'failed-map' })).rejects.toBe(error);
     expect(map.delete).toHaveBeenCalledTimes(1);
     expect(adapter.getObject('failed-map')).toBeUndefined();
   });
@@ -1216,7 +1559,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       finish = resolve;
       started();
     }));
-    const loading = adapter.loadMap(new Uint8Array([1]), { name: 'event' });
+    const loading = adapter.loadMap(new Uint8Array(1024), { name: 'event' });
     await contourStarted;
     expect(adapter.getMapLoadProgress('event')).toBe(1);
     expect(adapter.getMapLoadProgress('sigmaa')).toBe(0);
@@ -1250,19 +1593,16 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       { map: sigmaa, molNo: 19, alpha: sigmaaAlpha, contour: sigmaa.doCootContour },
       { map: event, molNo: 20, alpha: eventAlpha, contour: event.doCootContour }
     ];
-    for (const { map, molNo } of mapsToLoad) {
+    for (const { map } of mapsToLoad) {
       // At 12 prior maps the native automatic palette fails during suggested settings,
       // after Coot allocated the map but before the adapter can register it.
       map.setDefaultColour = async () => {
         throw new TypeError('invalid automatic map hue');
       };
-      map.loadToCootFromMapData.mockImplementation(async function() {
-        this.molNo = molNo;
-        await this.setDefaultColour();
-      });
+      map.initialiseNative.mockImplementation(async () => map.setDefaultColour());
       MoorhenMap.mockImplementationOnce(() => map);
     }
-    const data = new Uint8Array([1]);
+    const data = new Uint8Array(1024);
     const maps = await adapter.loadObject({
       target: {
         OBJECT_TYPE: 'DENSITY',
@@ -1294,10 +1634,8 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const differenceMap = createMap(20);
     const { adapter, store } = createAdapter();
     const error = new Error('difference map failed');
-    differenceMap.loadToCootFromMapData.mockImplementationOnce(async function() {
-      this.molNo = nativeId;
-      throw error;
-    });
+    if (nativeId === null) differenceMap.readCootData.mockRejectedValueOnce(error);
+    else differenceMap.initialiseNative.mockRejectedValueOnce(error);
     MoorhenMap.mockImplementationOnce(() => sigmaaMap).mockImplementationOnce(() => differenceMap);
 
     await expect(
@@ -1306,9 +1644,9 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
           OBJECT_TYPE: 'DENSITY',
           name: 'density',
           render_sigmaa: true,
-          sigmaa_url: new Uint8Array([1]),
+          sigmaa_url: new Uint8Array(1024),
           render_diff: true,
-          diff_url: new Uint8Array([1])
+          diff_url: new Uint8Array(1024)
         }
       })
     ).rejects.toBe(error);
@@ -1329,7 +1667,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
         OBJECT_TYPE: 'EVENTMAP',
         name: 'event',
         pdb_info: 'ATOM\n',
-        map_info: new Uint8Array([1, 2, 3])
+        map_info: new Uint8Array(1024)
       },
       object_name: 'event'
     });
@@ -1339,7 +1677,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       ['allHBonds', '/*/*/*/*'],
       ['ligands', '/*/*/(LIG)/*']
     ]);
-    expect(map.loadToCootFromMapData).toHaveBeenCalledWith(expect.any(Uint8Array), 'event_EVENT_MAP', true);
+    expect(map.readCootData).toHaveBeenCalledWith(expect.any(Uint8Array), 'event_EVENT_MAP', true);
     expect(representations).toHaveLength(4);
 
     const mapRepresentation = representations.find(representation => representation.parentObject === map);
@@ -1354,11 +1692,11 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const map = createMap(22);
     const { adapter, store } = createAdapter({ molecule: molecule.molecule, map });
     const error = new Error('event map failed');
-    map.loadToCootFromMapData.mockRejectedValueOnce(error);
+    map.readCootData.mockRejectedValueOnce(error);
 
     await expect(
       adapter.loadObject({
-        target: { OBJECT_TYPE: 'EVENTMAP', name: 'broken-event', pdb_info: 'ATOM\n', map_info: new Uint8Array([1]) }
+        target: { OBJECT_TYPE: 'EVENTMAP', name: 'broken-event', pdb_info: 'ATOM\n', map_info: new Uint8Array(1024) }
       })
     ).rejects.toBe(error);
 
@@ -1374,13 +1712,13 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const secondMap = createMap(7);
     secondMap.molNo = 7;
     secondMap.name = 'tutorial-map-1';
-    const { adapter, commandCentre, glRef, store } = createAdapter();
+    const { adapter } = createAdapter();
     const source = { name: 'tutorial.mtz' };
     MoorhenMap.autoReadMtz.mockResolvedValue([firstMap, secondMap]);
 
     await expect(adapter.loadMap(source, { ext: 'mtz', autoRead: true })).resolves.toBe(firstMap);
 
-    expect(MoorhenMap.autoReadMtz).toHaveBeenCalledWith(source, commandCentre, glRef, store);
+    expect(MoorhenMap.autoReadMtz).toHaveBeenCalledWith(source, adapter.instance);
     expect(adapter.getRepresentationCount(firstMap)).toBe(1);
     expect(adapter.getRepresentationCount(secondMap)).toBe(1);
   });
@@ -1413,7 +1751,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       expect.stringContaining('HETATM'),
       'radius-sphere'
     );
-    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('VdwSpheres', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenCalledWith('VdwSpheres', '/*/*/*/*', expect.anything());
     expect(sphere.representation.setM2tParams).toHaveBeenCalledWith(
       expect.objectContaining({ ballsStyleRadiusMultiplier: 2 })
     );
@@ -1427,11 +1765,11 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const surface = adapter.createRepresentation(first.molecule, 'surface', { opacity: 0.5 }, 'legacy-id');
     await surface.ready;
     expect(surface.lastKnownID).toBe('legacy-id');
-    expect(MoorhenMoleculeRepresentation).toHaveBeenLastCalledWith('MolecularSurface', '/*/*/*/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenLastCalledWith('MolecularSurface', '/*/*/*/*', expect.anything());
 
     adapter.setRepresentationParameters(surface, { sele: 'LIG', opacity: 0.25 });
     await surface.ready;
-    expect(MoorhenMoleculeRepresentation).toHaveBeenLastCalledWith('MolecularSurface', '/*/*/(LIG)/*', expect.anything(), expect.anything());
+    expect(MoorhenMoleculeRepresentation).toHaveBeenLastCalledWith('MolecularSurface', '/*/*/(LIG)/*', expect.anything());
     await adapter.setVisibility(surface, false);
     expect(surface.nativeRepresentation.hide).toHaveBeenCalled();
 
@@ -1545,6 +1883,21 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(first.centreOn).not.toHaveBeenCalled();
   });
 
+  it('fits the mass center of the supplied Review conformer in the native displayed frame', () => {
+    expect.hasAssertions();
+    const { adapter, store } = createAdapter();
+    const molecule = createMolecule().molecule;
+    molecule.displayObjectsTransformation = { origin: [3, 0, 0], centre: [1, 2, 3], quat: [0, 0, 1, 0] };
+    adapter.objectsByName.set('ligand', molecule);
+    const sdf =
+      'ligand\n\n\n  2  0  0  0  0  0            999 V2000\n' +
+      '    0.0000    0.0000    0.0000 H   0\n    8.0000    0.0000    0.0000 O   0\nM  END';
+    adapter.centerReviewLigands([{ name: 'ligand', sdf }]);
+    const action = store.dispatch.mock.calls.map(([value]) => value).find(value => value.type === setOrigin([]).type);
+    expect(action.payload[0]).toBeCloseTo((8 * 15.999) / (1.008 + 15.999) - 3, 8);
+    expect(molecule.centreOn).not.toHaveBeenCalled();
+  });
+
   it('removes every native buffer when concurrent loads use the same object name', async () => {
     const { adapter } = createAdapter();
     const visibleBuffers = new Set();
@@ -1581,7 +1934,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     } else {
       target.render_event = true;
       target.event_url = '/event.map';
-      global.fetch = jest.fn(() => coordinates.then(() => ({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer })));
+      global.fetch = jest.fn(() => coordinates.then(() => ({ ok: true, arrayBuffer: async () => new Uint8Array(1024).buffer })));
     }
     const loading = adapter.loadObject({ target });
     expect(adapter.getObject(target.name)).toBeUndefined();
@@ -1623,7 +1976,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const objects = [1, 2].map(id => kind === 'map' ? createMap(id) : createMolecule(id).molecule);
     for (const object of objects) {
       if (kind === 'map') {
-        object.loadToCootFromMapData.mockImplementation(async () => { object.molNo = active.size + 1; active.add(object); return object; });
+        object.readCootData.mockImplementation(async () => { object.molNo = active.size + 1; active.add(object); return object; });
         MoorhenMap.mockImplementationOnce(() => object);
       } else {
         const draw = object.testRepresentation.draw.getMockImplementation();
@@ -1638,7 +1991,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       );
     }
     const load = kind === 'map'
-      ? () => adapter.loadMap(new Uint8Array([1]), { name: 'same-map' })
+      ? () => adapter.loadMap(new Uint8Array(1024), { name: 'same-map' })
       : () => adapter.loadComplex({ name: 'same-complex', prot_url: 'ATOM\n', sdf_info: 'sdf' });
     await Promise.all([load(), load()]);
     expect(active.size).toBe(1);
@@ -1669,6 +2022,30 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     await Promise.all([firstRemoval, repeatedRemoval]);
     expect(visibleBuffers.size).toBe(0);
     expect(molecule.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a card ligand to finish showing before disposing its native representation', async () => {
+    expect.hasAssertions();
+    const { adapter, molecule } = createAdapter();
+    const name = 'inspiration-2';
+    await adapter.loadMolecule('ATOM\n', { name, fromString: true });
+    const representation = adapter.getRepresentations(molecule)[0].nativeRepresentation;
+    await adapter.setNamedObjectVisibility(name, false);
+    expect(representation.hide).toHaveBeenCalledWith();
+    let finish;
+    representation.show.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const showing = adapter.setNamedObjectVisibility(name, true);
+    const closing = adapter.destroy();
+    expect(molecule.delete).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([showing, closing]);
+    expect(molecule.delete).toHaveBeenCalledTimes(1);
+    expect(adapter.getObject(name)).toBeUndefined();
   });
 
   it('drains pending loads during teardown instead of leaving newly registered structures behind', async () => {
@@ -1760,7 +2137,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     const map = createMap();
     const { adapter, store } = createAdapter({ molecule: first.molecule, map });
     await adapter.loadMolecule('ATOM\n', { name: 'molecule', fromString: true });
-    await adapter.loadMap(new Uint8Array([1]), { name: 'map' });
+    await adapter.loadMap(new Uint8Array(1024), { name: 'map' });
     const vector = adapter.loadVector({ uniqueId: 'vector', labelText: 'vector' });
     const onComplete = jest.fn();
 
@@ -1786,7 +2163,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
   it('uses regular map colours for non-difference density and supports visibility', async () => {
     const map = createMap();
     const { adapter, store } = createAdapter({ map });
-    await adapter.loadMap(new Uint8Array([1]), {
+    await adapter.loadMap(new Uint8Array(1024), {
       name: 'event-map',
       parameters: { color: 'blue', visible: false }
     });

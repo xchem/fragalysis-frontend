@@ -13,6 +13,38 @@
       }
     },
     "preview": {
+      "review": {
+        "open": "Open review panel",
+        "close": "Close review panel",
+        "unavailable": "No observations to review",
+        "showAll": "Clear RHS filters and show all design observations across datasets and tags",
+        "hideInactive": "Unselect RHS tags and keep only observations with a visible design ligand; keep the 3D scene unchanged",
+        "showLigand": "Display {{label}} and its available inspirations, then center the group on its center of mass",
+        "hideLigand": "Hide the ligand and inspirations for {{label}} without moving the camera. Shared and independently displayed inspirations stay visible",
+        "ligandPending": "Updating the ligand and inspirations for {{label}}",
+        "viewerUnavailable": "The 3D viewer is not ready",
+        "centerOn": "Center on",
+        "centerUnavailable": "Display the ligand and wait for it to finish rendering before using Center on",
+        "cardLigandUnavailable": "This inspiration is unavailable until its 3D structure loads in this card",
+        "hideCardLigand": "Hide this inspiration in the card",
+        "showCardLigand": "Show this inspiration in the card",
+        "details": "Open details for {{label}}",
+        "headerScore": "Choose the score shown on every card. Changing it clears individual score selections",
+        "cardScore": "Choose a read-only score for this card, or Use header score to remove its override. This does not change sorting",
+        "scoreValue": "{{metric}}: {{value}}. {{qualifier}} {{detail}}",
+        "sortBy": "Use this ordering for Review and the design navigator. Choosing a property clears RHS column sorting, keeping filters and the 3D scene",
+        "ascending": "Reverse the shared Review/design navigator ordering. Missing values remain last in either direction",
+        "cardSize": "Adjust the size of all Design Review cards and their contents",
+        "columnSorting": "Existing table column sorting is active. Choose a Sort by property to replace it; column filters remain unchanged",
+        "showInspiration": "Display this inspiration ligand independently without moving the camera",
+        "hideInspiration": "Hide this inspiration ligand without releasing the design group or moving the camera",
+        "setGrade": "Save {{colour}} as your personal grade for {{label}} with the comment “None”. Save comment adds a separate review with your written comment.",
+        "gradeLogin": "Log in to add your personal grade and comment. Quality summaries remain available.",
+        "mainStatusFilter": "Filter both design lists by {{grade}} main status. Selecting several colours includes any of them; clearing every colour removes this filter. Displayed designs stay in Review",
+        "exportPreview": "Export all designs in this target",
+        "exportLogin": "Log in to export designs from this target",
+        "exportCancel": "Close the export dialog"
+      },
       "downloadStructures": {
         "copyJson": {
           "text": "Get a json for a POST request (`{{base_url}}/api/download_structures/`) that will generate a FILE_URL.\n\n Download your data at `{{base_url}}/api/download_structures/?file_url=<FILE_URL>`",

@@ -2,18 +2,11 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { Checkbox, FormControl, FormControlLabel, GridLegacy as Grid, Radio, RadioGroup, TextField } from '@mui/material';
 import { makeStyles } from '../../../../../../ui/styles';
 import { FilterWrapper } from './filterWrapper';
-import {
-  setActiveCoordinateFilterSide,
-  setCoordinateFilterResults,
-  setCoordinateRadius,
-  setIsCoordinateFilterApplied,
-  setShowDisplayedMolecules,
-  setSphereCoordinate,
-  setUnifiedFilterItem
-} from '../../../../../../reducers/selection/actions';
+import { setUnifiedFilterItem } from '../../../../../../reducers/selection/actions';
 import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { ORDER } from '../constants';
 import { handleObservationFilterChange } from '../../../redux/dispatchActions';
+import { defaultFilterActions } from '../../observationFilterConfig';
 
 const useStyles = makeStyles(theme => ({
   row: {
@@ -32,10 +25,10 @@ const useStyles = makeStyles(theme => ({
   }
 }));
 
-export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewConfig = {} }) => {
+export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewConfig = {}, controlled = false, value, sorting }) => {
   const classes = useStyles();
   const dispatch = useDispatch();
-  const side = viewConfig.kind === 'rhs' ? 'rhs' : 'lhs';
+  const { observationFilterActions = defaultFilterActions } = viewConfig;
   const filterKey = viewConfig.getObservationFilterKey?.() ?? 'detail';
 
   const showDisplayedMolecules = useSelector(state =>
@@ -65,18 +58,24 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
     []
   );
 
-  const [filterValue, setFilterValue] = useState(initFilterValue);
-  const [sortingValue, setSortingValue] = useState(initSortingValue);
+  const [localFilterValue, setFilterValue] = useState(initFilterValue);
+  const [localSortingValue, setSortingValue] = useState(initSortingValue);
+
+  const filterValue = controlled ? (value || initFilterValue) : localFilterValue;
+  const sortingValue = controlled ? (sorting || initSortingValue) : localSortingValue;
 
   const initializedFilterKeyRef = useRef(null);
 
-  const handleFilterChangeHandler = handleObservationFilterChange(setFilterValue, onFilterChange, filterKey);
+  const handleFilterChangeHandler = controlled
+    ? (current, property, next) => () => onFilterChange({ ...current, [property]: next })
+    : handleObservationFilterChange(setFilterValue, onFilterChange, filterKey);
 
   const coordinateFilterApplied = useSelector(state =>
     viewConfig.getIsCoordinateFilterApplied?.(state) ?? state.selectionReducers.isCoordinateFilterApplied
   );
 
   useEffect(() => {
+    if (controlled) return;
     const nextFilterValue = filterDetail || initFilterValue;
     // The reducer clones every filter entry, so mirror only actual value changes.
     setFilterValue(currentFilterValue =>
@@ -89,14 +88,14 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
         dispatch(setUnifiedFilterItem(filterKey, initFilterValue));
       }
     }
-  }, [dispatch, filterDetail, filterKey, initFilterValue]);
+  }, [controlled, dispatch, filterDetail, filterKey, initFilterValue]);
 
   const handleSortingChange = (property, value) => {
     const newSortingValue = {
       ...sortingValue,
       [property]: value
     };
-    setSortingValue(newSortingValue);
+    if (!controlled) setSortingValue(newSortingValue);
     onSortingChange(newSortingValue);
   };
 
@@ -113,19 +112,16 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
     <FilterWrapper
       title="Advanced Search"
       onOpen={() => {
-        dispatch(setActiveCoordinateFilterSide(side));
+        dispatch(observationFilterActions.activate());
       }}
       handleReset={() => {
-        setFilterValue(initFilterValue);
-        setSortingValue(initSortingValue);
+        if (!controlled) setFilterValue(initFilterValue);
+        if (!controlled) setSortingValue(initSortingValue);
         onFilterChange(initFilterValue);
         onSortingChange(initSortingValue);
         dispatch(setUnifiedFilterItem(filterKey, initFilterValue));
-        dispatch(setShowDisplayedMolecules(true, side));
-        dispatch(setCoordinateFilterResults([], side));
-        dispatch(setIsCoordinateFilterApplied(false, side));
-        dispatch(setSphereCoordinate(null, side));
-        dispatch(setCoordinateRadius('', side));
+        dispatch(observationFilterActions.setShowDisplayed(true));
+        dispatch(observationFilterActions.clearCoordinates());
       }}
       isActive={isFilterActive()}
     >
@@ -137,12 +133,12 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
               <Checkbox
                 checked={filterValue.alwaysShowDisplayedHits}
                 onChange={e => {
-                  dispatch(setShowDisplayedMolecules(e.target.checked, side));
+                  dispatch(observationFilterActions.setShowDisplayed(e.target.checked));
                   dispatch(handleFilterChangeHandler(filterValue, 'alwaysShowDisplayedHits', e.target.checked));
                 }}
               />
             }
-            label="Always show displayed hits"
+            label={`Always show displayed ${viewConfig.itemLabelPlural || 'hits'}`}
           />
         </Grid>
       </Grid>
@@ -154,11 +150,8 @@ export const ObservationFilter = memo(({ onFilterChange, onSortingChange, viewCo
               <Checkbox
                 checked={filterValue.coordinateSearch}
                 onChange={e => {
-                  dispatch(setActiveCoordinateFilterSide(side));
-                  dispatch(setCoordinateFilterResults([], side));
-                  dispatch(setIsCoordinateFilterApplied(false, side));
-                  dispatch(setSphereCoordinate(null, side));
-                  dispatch(setCoordinateRadius('', side));
+                  dispatch(observationFilterActions.activate());
+                  dispatch(observationFilterActions.clearCoordinates());
                   dispatch(handleFilterChangeHandler(filterValue, 'coordinateSearch', e.target.checked));
                 }}
               />

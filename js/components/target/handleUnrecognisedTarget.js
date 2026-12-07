@@ -4,10 +4,8 @@
 
 import React, { Fragment, memo } from 'react';
 import { connect, useSelector } from 'react-redux';
-import { Button } from '../common';
 import * as apiActions from '../../reducers/api/actions';
 import { TargetList } from './targetList';
-import { ErrorReport } from '../header/errorReport';
 import { Modal } from '../common/Modal';
 import { URLS } from '../routes/constants';
 import { DJANGO_CONTEXT } from '../../utils/djangoContext';
@@ -52,10 +50,6 @@ export const HandleUnrecognisedTarget = memo(() => {
     <Fragment>
       <Modal open={target_data_loading_in_progress || targetUnrecognised}>
         {modalBody}
-        {/* <Button color="primary" onClick={closeModal}>
-          Close
-        </Button>
-        <ErrorReport /> */}
       </Modal>
     </Fragment>
   );

@@ -12,6 +12,8 @@ permission. A general request to fix a nearby bug is not implicit permission to 
 
 ## Before changing code
 
+- Keep all changes within the frontend unless the user specifically requests backend changes. If a fix or feature
+  requires a backend change, tell the user what must change and why. Make that change only on the user's explicit request.
 - Keep changes narrow. Do not combine a requested fix with Redux, hooks, naming, styling, or dependency cleanup.
 - Read the nearest tests and current implementation before changing guarded code. The completed viewer migration is
   described in `docs/moorhen-migration-stages-20-21-moorhen-only.md`; deployment requirements are in
@@ -33,6 +35,26 @@ permission. A general request to fix a nearby bug is not implicit permission to 
 - Do not assume that all state must be replaced immutably in one operation. Snapshot switching is the major deliberate
   exception described below. Mutation of _live_ Redux state is still not generally authorized.
 
+## Plans and implementation records
+
+- For staged feature work, create or maintain a Markdown implementation plan under `docs/`. Reuse the relevant
+  existing plan when continuing its stages. For a substantially revised specification, link a new revision plan to
+  the earlier plan and preserve the earlier implementation and verification history.
+- Record the source requirements, clarified user decisions, proposed defaults, open questions, dependencies, and
+  deferred/Coming soon features separately. Do not present a proposed default as an agreed requirement. Record any
+  behaviour-specific permission to change a preservation contract, including its exact scope.
+- Divide the work into runnable, reviewable stages. For each stage, state its deliverable, dependencies, relevant
+  automated verification, and a few concrete manual checks the user can perform when that stage is finished.
+- Update the plan after every implemented stage or material follow-up fix, in the same task. Document what actually
+  changed, the affected code paths, relevant implementation decisions and deviations, and remaining work. Do not
+  replace completed history with the intended future implementation.
+- Record testing actually performed: commands or procedures, results, meaningful counts/evidence, and limitations.
+  Distinguish automated tests, agent browser checks, and user acceptance. Mark checks PASS, FAIL, or NOT RUN with a
+  reason; an unexecuted manual checklist is not a passing result. Record unavailable fixtures and existing warnings.
+- End each implemented-stage report with a short set of recommended manual checks and a link to the updated plan.
+  Keep user acceptance pending until the user reports it. Documentation-only planning does not require an application
+  build; use the verification rules below when application code changes.
+
 ## Application shape
 
 - This repository builds the React bundle consumed by Fragalysis' Django application. It has no usable standalone
@@ -46,12 +68,23 @@ permission. A general request to fix a nearby bug is not implicit permission to 
 - React 19.2.7, React DOM, and `react-is` are intentionally pinned together. Redux 5 is intentionally initialized with
   `legacy_createStore`, the named `thunk` export, and `@redux-devtools/extension`.
 - NGL was restored at the user's request after the Moorhen-only migration. `js/config/viewer.js` selects
-  `VIEWER_ENGINE = 'ngl'`; `js/components/moorhenView/ViewerView.js` lazily mounts the selected NGL or Moorhen host.
-  Change that source constant to `moorhen` to select Moorhen before rebuilding. There is no automatic fallback or
+  `VIEWER_ENGINE = 'moorhen'`; `js/components/moorhenView/ViewerView.js` lazily mounts the selected NGL or Moorhen host.
+  Change that source constant to `ngl` to select NGL before rebuilding. There is no automatic fallback or
   runtime rollout flag. See `docs/ngl-viewer-restoration.md` for the restoration and compatibility checks.
 - `MoorhenView` hosts `MoorhenContainer` with Moorhen's own Redux store, command centre, WebGL references, and threaded
   WebAssembly runtime. The Fragalysis Redux store remains separate. The main Preview uses one canvas; do not assume
-  multiple viewers are isolated when they share the singleton `MoorhenReduxStore`.
+  all native resources are isolated solely because hosts have separate stores. See
+  `docs/moorhen-1.2-beta-review.md` for the beta host, bulk ligand API and review-card detector.
+
+## Shared LHS and RHS components
+
+- Use the same component implementation for corresponding LHS (hit) and RHS (design) interfaces. Each side's wrapper
+  supplies its data, appearance, and behaviour through props such as column definitions, labels, placement, action
+  handlers, and optional controls or dialogs.
+- Shared components and their hooks act on the capabilities they receive. For example, a toolbar renders an optional
+  control when its wrapper supplies one. Keep decisions based on LHS or RHS identity in the wrappers or their
+  side-specific configuration. A shared component may compare an instance identifier with a dialog's owner to keep
+  the dialog attached to the navigator that opened it.
 
 ## Snapshot and state contracts
 
@@ -109,7 +142,7 @@ Snapshot behaviour is the highest-risk area. Always inspect
   the final frame can paint. Preserve request ownership, live-state rebasing, native-animation cancellation and manual
   interruption; do not reapply the saved camera after the user interrupts it. Initial hydration remains separate.
 
-Full-state replacement is still used for initial project/snapshot hydration and job-execution overlays. Do not merge
+Full-state replacement is still used for initial project/snapshot hydration. Do not merge
 that path with the in-place user switch merely because both ultimately load snapshot data.
 
 ## Viewer and rendering contracts
@@ -170,7 +203,9 @@ that path with the in-place user switch merely because both ultimately load snap
   its ligand explicitly. Keep coordinate-preserving MOL/SDF loading, thin RHS ligand bonds, and ligand-fit scaling.
   Earlier parity notes describing hit-protein/artefact ligand merging predate this behavior.
 - Multi-ligand centering uses an equally weighted mean of per-ligand centres, not an atom-weighted centroid, and rotates
-  the widest ligand separation toward the horizontal screen axis. This is a user-facing navigation choice.
+  the widest ligand separation toward the horizontal screen axis. Preserve this for navigator and pose transfer.
+  The user-authorized Design Review exception fits an activated group about the physical center of mass of its unique
+  ligands' supplied atoms, including explicit hydrogens and isotopes. Removing a group leaves the camera in place.
 - Do not infer full NGL feature parity from a retained UI control. Quality metadata/flags, picking workflows, detailed
   selection/style translation, OpenDX hotspots, and Tindspect's multiple-viewer ownership need current implementation
   and runtime verification when touched. Historical audit labels are investigation leads, not immutable requirements.
@@ -221,8 +256,9 @@ transfers.
   categories are business rules in `tagUtils.js`; do not make them editable as a generic UX improvement.
 - Single-observation priority-tag behaviour is explicitly disabled (`isSingleObs = false`) on request. Preserve it
   unless product requirements change.
-- RHS pose construction tolerates orphan poses with no matching observation. It also creates synthetic RHS poses from
-  RHS-visible tags when the backend has no pose for their observations; IDs such as `rhs-tag-<tag id>` are expected.
+- Use backend poses for RHS designs. Tags and dataset membership do not create poses for unposed observations.
+  Keep orphan backend poses loadable and retain per-observation rows for existing grouped poses. The RHS Observations
+  dialog omits Set main observation, Manage poses and Change XCA tags.
 - Computed-inspiration filtering prefers explicit `additional_info.computed_set(s)` but accepts legacy synthetic tag IDs
   of the form `rhs-<number>`. It prefers the main observation's inspirations over pose-level fallback data.
 - LHS activity columns are currently not dispatched because assay columns and RHS score columns are mixed. The
@@ -268,6 +304,9 @@ transfers.
 - The default layout keeps the single viewer alive through reverse portals. When a draggable layout is unlocked, an
   overlay intentionally blocks viewer interaction so viewer mouse controls do not fight panel dragging. Resizable panels
   preserve proportions and remembered variable heights while collapsed panels use fixed overrides.
+- Design Review opens a fresh default view at one complete card row when space allows. Manual resizing survives
+  close/reopen and remains saved in `selectionReducers.review.height`. A normal page reload uses the default; loading
+  or reloading a snapshot uses its stored height. Automatic sizing must not override a manual or restored height.
 - Tooltips are path-based data in `tooltips/tooltips.json`. Preserve `TooltipPathProvider` nesting when moving controls.
   Missing/empty tooltip text stays hidden but holding Shift reveals the resolved path for authors; explicit
   `disabled: true` suppresses a tooltip. Alt enables interaction with tooltip content. The exported spelling
@@ -279,7 +318,7 @@ transfers.
   cache, immutable installs, and `enableScripts: false`. Do not use npm or generate `package-lock.json`.
 - Install with `yarn install --immutable`. Existing peer warnings from older React-facing packages are known and are not
   by themselves evidence that the install failed.
-- Moorhen is pinned in `package.json` (currently `0.22.7`). Its JavaScript, worker scripts, WASM binaries, and monomer
+- Moorhen is pinned in `package.json` (currently `1.2.0-beta.0`). Its JavaScript, worker scripts, WASM binaries, and monomer
   assets must come from the same installed package. `start`, `build`, `watch`, and `dev` run `yarn copy:moorhen-assets`;
   this copies all of `node_modules/moorhen/public` to generated `bundles/moorhen` and checks paths, sizes, and hashes.
   Run `yarn verify:moorhen-assets` after builds and publish that directory alongside the bundles.

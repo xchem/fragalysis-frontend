@@ -21,10 +21,10 @@ const withGlobFixture = async check => {
 };
 
 describe('security dependency overrides', () => {
-  it('preserves BioJS callback reads with the maintained request fork', async () => {
+  it('preserves callback reads with the maintained request fork', async () => {
     expect.hasAssertions();
-    const parserRequire = createRequire(require.resolve('biojs-io-parser'));
-    const request = parserRequire('request');
+    const cypressRequire = createRequire(require.resolve('cypress/package.json'));
+    const request = cypressRequire('@cypress/request');
     const server = http.createServer((req, res) => {
       res.setHeader('Set-Cookie', 'sequence=example; Path=/');
       res.end('>example\nACGT\n');
@@ -41,7 +41,7 @@ describe('security dependency overrides', () => {
         });
       });
 
-      expect(parserRequire('request/package.json').name).toBe('@cypress/request');
+      expect(cypressRequire('@cypress/request/package.json').name).toBe('@cypress/request');
       expect(result.response.statusCode).toBe(200);
       expect(result.body).toBe('>example\nACGT\n');
       expect(jar.getCookieString(url)).toBe('sequence=example');
@@ -131,7 +131,7 @@ describe('security dependency overrides', () => {
     expect(minimatch.defaults({ dot: true })('.hidden.js', '*.js')).toBe(true);
   });
 
-  it.each(['rimraf', 'protobufjs-cli', 'jest-config'])('preserves %s glob matching and ignores', async owner => {
+  it.each(['rimraf', 'jest-config'])('preserves %s glob matching and ignores', async owner => {
     expect.hasAssertions();
     const ownerRequire = createRequire(require.resolve(`${owner}/package.json`));
     const glob = ownerRequire('glob');

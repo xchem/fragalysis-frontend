@@ -12,23 +12,15 @@ import {
   addArtefactChain,
   addHitProtein,
   addLigand,
-  addObservationsToPose,
   addSurface,
-  copyPoseToPoseDTO,
-  createNewPose,
-  getAllCompatiblePoses,
   getCategoryById,
-  prepareEmptyPoseDTO,
   removeComplex,
   removeArtefactChain,
   removeHitProtein,
   removeLigand,
-  removeObservationsFromPose,
   removeSelectedMolTypes,
   removeSurface,
   searchForObservations,
-  updateObservationsInPose,
-  updatePose,
   withDisabledMoleculesNglControlButtons
 } from './redux/dispatchActions';
 import { colourList } from './utils/color';
@@ -41,8 +33,7 @@ import {
   setOpenObservationsDialog,
   setPoseIdForObservationsDialog,
   setSelectedAllByType,
-  setTagEditorOpenObs,
-  updateMoleculeInLHSObservations
+  setTagEditorOpenObs
 } from '../../../reducers/selection/actions';
 import useDisableNglControlButtons from './useDisableNglControlButtons';
 import { Button, Panel } from '../../common';
@@ -52,12 +43,7 @@ import MoleculeView from './moleculeView';
 import { TagEditor } from '../tags/modal/tagEditor';
 import { ToastContext } from '../../toast';
 import { DJANGO_CONTEXT } from '../../../utils/djangoContext';
-import {
-  updateLHSCompound,
-  updateMoleculeInMolLists,
-  updateMoleculeTag,
-  updateTag
-} from '../../../reducers/api/actions';
+import { updateMoleculeTag, updateTag } from '../../../reducers/api/actions';
 import { createPoseErrorMessage } from './api/poseApi';
 import {
   augumentTagObjectWithId,
@@ -71,6 +57,7 @@ import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import RichTooltip from '../../tooltip/RichTooltip';
 
 const MIN_PANEL_HEIGHT = 250;
+const selectNoPoses = () => null;
 
 const useStyles = makeStyles(theme => ({
   paper: {
@@ -230,7 +217,7 @@ const useStyles = makeStyles(theme => ({
 }));
 
 export const ObservationsDialog = memo(
-  forwardRef(({ open = false, anchorEl, tagEditorProps = {}, ligandRepresentations = undefined }, ref) => {
+  forwardRef(({ open = false, anchorEl, poseOperations, tagEditorProps = {}, ligandRepresentations = undefined }, ref) => {
     const dispatch = useDispatch();
 
     const id = open ? 'simple-popover-compound-inspirations' : undefined;
@@ -268,19 +255,11 @@ export const ObservationsDialog = memo(
 
     const searchSettings = useSelector(state => state.selectionReducers.searchSettings);
 
-    const poses = useSelector(state => state.apiReducers.lhs_compounds_list);
-    const compatiblePoses = useMemo(() => {
-      const someObservation = observationsDataList[0];
-      if (someObservation) {
-        const pose = poses.find(pose => pose.id === someObservation.pose);
-        if (pose) {
-          const result = dispatch(getAllCompatiblePoses(pose.compound, pose.canon_site, pose.id));
-          return result;
-        }
-      } else {
-        return [];
-      }
-    }, [dispatch, observationsDataList, poses]);
+    const poses = useSelector(poseOperations?.selectPoses ?? selectNoPoses);
+    const compatiblePoses = useMemo(
+      () => poseOperations && dispatch(poseOperations.getCompatiblePoses(poses, observationsDataList[0])),
+      [dispatch, observationsDataList, poseOperations, poses]
+    );
 
     const isTagEditorOpenObs = useSelector(state => state.selectionReducers.tagEditorOpenedObs);
 
@@ -338,6 +317,8 @@ export const ObservationsDialog = memo(
       () => observationsDataList.filter(molecule => moleculesToEditIds.includes(molecule.id)),
       [moleculesToEditIds, observationsDataList]
     );
+    const selectedObservation = allSelectedMolecules.length === 1 ? allSelectedMolecules[0] : null;
+    const selectedPose = selectedObservation && poseOperations?.findObservationPose(poses, selectedObservation);
 
     const isLigandOn = ligandList.some(moleculeID => moleculeList.some(molecule => molecule.id === moleculeID));
     const proteinControlList = useMemo(
@@ -557,15 +538,10 @@ export const ObservationsDialog = memo(
     );
 
     const handleSetMainObservation = () => {
-      const firstSelectedObs = observationsDataList.find(molecule => moleculesToEditIds.includes(molecule.id));
-      if (firstSelectedObs) {
-        const pose = poses.find(pose => pose.id === firstSelectedObs.pose);
-        pose.main_site_observation = firstSelectedObs.id;
-        const poseDTO = copyPoseToPoseDTO(pose);
-        dispatch(updatePose(poseDTO))
-          .then(resp => {
-            dispatch(updateLHSCompound(pose));
-            toastInfo(`Main observation was set to ${firstSelectedObs.code} with id ${pose.main_site_observation}`, {
+      if (selectedPose) {
+        dispatch(poseOperations.setMainObservation(selectedPose, selectedObservation))
+          .then(pose => {
+            toastInfo(`Main observation was set to ${selectedObservation.code} with id ${pose.main_site_observation}`, {
               autoHideDuration: 5000
             });
           })
@@ -602,17 +578,14 @@ export const ObservationsDialog = memo(
     const handleManageGrouping = async poseId => {
       const firstSelectedObs = observationsDataList.find(molecule => moleculesToEditIds.includes(molecule.id));
       if (firstSelectedObs) {
-        let sourcePose = poses.find(pose => pose.id === firstSelectedObs.pose);
+        const sourcePose = poseOperations.findObservationPose(poses, firstSelectedObs);
         if (!isMovingMainObservation(sourcePose)) {
           if (!isTryingToMoveAllObservations(sourcePose)) {
-            let destinationPose = poses.find(pose => pose.id === poseId);
             try {
               if (poseId === 0) {
                 if (sourcePose.site_observations.length > 1) {
-                  sourcePose = dispatch(removeObservationsFromPose(sourcePose, moleculesToEditIds));
-                  dispatch(createNewPose(sourcePose.canon_site, moleculesToEditIds)).then(newPose => {
-                    destinationPose = newPose;
-                    toastInfo(`Observations were successfully moved to new pose ${destinationPose.display_name}`, {
+                  dispatch(poseOperations.createFromSelection(sourcePose, moleculesToEditIds)).then(newPose => {
+                    toastInfo(`Observations were successfully moved to new pose ${newPose.display_name}`, {
                       autoHideDuration: 5000
                     });
                   });
@@ -630,9 +603,9 @@ export const ObservationsDialog = memo(
 
                   // dispatch(setObservationDialogAction(0, [], false));
                 }
-                sourcePose = dispatch(removeObservationsFromPose(sourcePose, moleculesToEditIds));
-                destinationPose = await dispatch(addObservationsToPose(destinationPose, moleculesToEditIds));
-                dispatch(updateObservationsInPose(destinationPose, moleculesToEditIds));
+                const destinationPose = await dispatch(
+                  poseOperations.moveToPose(poses, sourcePose, poseId, moleculesToEditIds)
+                );
 
                 toastInfo(`Observations were successfully moved to pose ${destinationPose.display_name}`, {
                   autoHideDuration: 5000
@@ -710,15 +683,6 @@ export const ObservationsDialog = memo(
       [tagCategoriesList, tagList]
     );
 
-    const updateCmp = (cmp, obs) => {
-      let newCmp = { ...cmp };
-      const index = newCmp.associatedObs.findIndex(o => o.id === obs.id);
-      if (index >= 0) {
-        newCmp.associatedObs[index] = obs;
-        dispatch(updateLHSCompound(newCmp));
-      }
-    };
-
     /**
      * Get observation list for un/tagging
      *
@@ -751,10 +715,7 @@ export const ObservationsDialog = memo(
             // due to same cycle of tag and untag operations we need to exclude untagged tag because of "old" data
             newMol.tags_set = newMol.tags_set.filter(id => id !== tagToExclude.id);
 
-            const pose = poses.find(p => p.site_observations.includes(m.id));
-            updateCmp(pose, newMol);
-            dispatch(updateMoleculeInMolLists(newMol));
-            dispatch(updateMoleculeInLHSObservations(newMol));
+            dispatch(poseOperations.updateTaggedObservation(poses, newMol));
             const moleculeTag = getMoleculeTagForTag(tagList, tag.id);
             let mtObject = molTagObjects.find(mto => mto.tag === tag.tag);
 
@@ -817,10 +778,7 @@ export const ObservationsDialog = memo(
           let newMol = { ...m };
           newMol.tags_set = newMol.tags_set.filter(id => id !== tag.id);
 
-          const pose = poses.find(p => p.site_observations.includes(m.id));
-          updateCmp(pose, newMol);
-          dispatch(updateMoleculeInMolLists(newMol));
-          dispatch(updateMoleculeInLHSObservations(newMol));
+          dispatch(poseOperations.updateTaggedObservation(poses, newMol));
           const moleculeTag = getMoleculeTagForTag(tagList, tag.id);
           let mtObject = molTagObjects.find(mto => mto.tag === tag.tag);
 
@@ -869,7 +827,7 @@ export const ObservationsDialog = memo(
       const firstSelectedObs = observationsDataList[0];
       if (firstSelectedObs) {
         // console.log('firstSelectedObs?', { ...firstSelectedObs });
-        const pose = poses.find(pose => pose.id === firstSelectedObs.pose);
+        const pose = poseOperations.findObservationPose(poses, firstSelectedObs);
         const mainObservation = observationsDataList.find(observation => observation.id === pose.main_site_observation);
         if (mainObservation) {
           // tagList.filter(tag => {
@@ -1190,7 +1148,7 @@ export const ObservationsDialog = memo(
                   </Grid>
                 )}
               </Grid>
-              {DJANGO_CONTEXT.pk && (
+              {poseOperations && DJANGO_CONTEXT.pk && (
                 <Grid item>
                   <Grid
                     container
@@ -1202,7 +1160,7 @@ export const ObservationsDialog = memo(
                     <Grid item>
                       <Button
                         onClick={handleSetMainObservation}
-                        disabled={allSelectedMolecules.length !== 1}
+                        disabled={!selectedPose}
                         color="inherit"
                         variant="text"
                         size="small"

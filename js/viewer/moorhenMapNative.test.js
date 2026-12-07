@@ -46,7 +46,7 @@ describe('native map alignment', () => {
   `;
     const output = execFileSync(process.execPath, ['-e', script], {
       input: JSON.stringify({
-        module: path.resolve(__dirname, '../../node_modules/moorhen/public/moorhen.js'),
+        module: path.resolve(__dirname, '../../node_modules/moorhen/public/MoorhenAssets/wasm/moorhen.js'),
         bytes: Buffer.from(bytes).toString('base64'),
         centre: metadata.centre,
         radius: metadata.radius + 0.001,

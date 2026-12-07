@@ -1,10 +1,8 @@
 class LoginPage {
   elements = {
     url: () => cy.visit('/'),
-    submitButton: () => cy.get('[name="login"]'),
     loginButton: () => cy.get('#notistack-snackbar > span > .MuiTypography-root'),
     verifyLandingPage: () => cy.url().should('contain', Cypress.config().baseUrl),
-    message: () => cy.get('.kc-feedback-text')
   };
 
   visit() {
@@ -47,9 +45,6 @@ class LoginPage {
     this.elements.verifyLandingPage();
   }
 
-  message(text) {
-    this.elements.message().should('contain.text', text);
-  }
 }
 
 export default LoginPage;

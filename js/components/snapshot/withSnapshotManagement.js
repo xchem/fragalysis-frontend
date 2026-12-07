@@ -8,7 +8,6 @@ import { useHistory, useRouteMatch } from 'react-router-dom';
 import { DJANGO_CONTEXT } from '../../utils/djangoContext';
 import { saveAndShareSnapshot } from './redux/dispatchActions';
 import { NglContext } from '../nglView/nglProvider';
-import { restoreSnapshotActions } from '../preview/moleculeGroups/redux/dispatchActions';
 import { extractTargetFromURLParam } from '../preview/utils';
 import { setDontShowShareSnapshot } from './redux/actions';
 import RichTooltip from '../tooltip/RichTooltip';

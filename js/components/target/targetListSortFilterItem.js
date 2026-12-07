@@ -12,34 +12,11 @@ import { makeStyles } from '../../ui/styles';
 import classNames from 'classnames';
 import { useDispatch, useSelector } from 'react-redux';
 import { debounce } from 'lodash';
-import {
-  setListOfTargets,
-  setListOfFilteredTargets,
-  setListOfFilteredTargetsByDate,
-  setSearchTarget,
-  setSearchNumberOfChains,
-  setSearchPrimaryChain,
-  setSearchUniprot,
-  setSearchRange,
-  setSearchProteinName,
-  setSearchGeneName,
-  setSearchSpecies,
-  setSearchDomain,
-  setSearchECNumber,
-  setSearchNHits,
-  setSearchDateLastEditFrom,
-  setSearchDateLastEditTo,
-  setSearchDateFrom,
-  setSearchDateTo,
-  setSearchTargetAccessString,
-  setSearchInitDateFrom,
-  setSearchInitDateTo
-} from './redux/actions';
+import { setSearchDateFrom, setSearchDateTo } from './redux/actions';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import { compareTargetAsc } from './sortTargets/sortTargets';
 import moment from 'moment';
-import { MOCK_LIST_OF_TARGETS } from './MOCK';
 import { getCombinedTargetList } from '../../reducers/api/selectors';
 
 const useStyles = makeStyles(theme => ({

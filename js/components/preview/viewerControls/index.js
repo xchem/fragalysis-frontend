@@ -11,6 +11,7 @@ import { makeStyles } from '../../../ui/styles';
 import { SettingControls } from './settingsControls';
 import DisplayControls from './displayControls/';
 import { MouseControls } from './mouseControls';
+import { VIEWER_ENGINE } from '../../../config/viewer';
 import { NglContext } from '../../nglView/nglProvider';
 import { turnSide } from './redux/actions';
 import RichTooltip from '../../tooltip/RichTooltip';
@@ -102,7 +103,13 @@ export const ViewerControls = memo(() => {
               </Button>
             </RichTooltip>
             <RichTooltip path="mouse">
-              <Button size="small" color="primary" onClick={() => openDrawer(drawers.mouse)} className={classes.button}>
+              <Button
+                aria-label="Mouse controls"
+                size="small"
+                color="primary"
+                onClick={() => openDrawer(drawers.mouse)}
+                className={classes.button}
+              >
                 <Mouse />
               </Button>
             </RichTooltip>
@@ -124,7 +131,7 @@ export const ViewerControls = memo(() => {
       </div>
       <SettingControls open={drawerSettings[drawers.settings]} onClose={closeAllDrawers} />
       <DisplayControls open={drawerSettings[drawers.display]} onClose={closeAllDrawers} />
-      <MouseControls open={drawerSettings[drawers.mouse]} onClose={closeAllDrawers} />
+      <MouseControls viewerEngine={VIEWER_ENGINE} open={drawerSettings[drawers.mouse]} onClose={closeAllDrawers} />
     </>
   );
 });

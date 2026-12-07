@@ -12,14 +12,12 @@ import { TagDetailsLHS } from './tags/details/tagDetailsLHS';
 import { withUpdatingTarget } from '../target/withUpdatingTarget';
 import { VIEWS } from '../../constants/constants';
 import { withLoadingProtein } from './withLoadingProtein';
-import { withLoadingJobSpecs } from './withLoadingJobSpecs';
 import { withSnapshotManagement } from '../snapshot/withSnapshotManagement';
 import { useDispatch, useSelector } from 'react-redux';
 import { NewSnapshotModal } from '../snapshot/modals/newSnapshotModal';
 import { SaveSnapshotBeforeExit } from '../snapshot/modals/saveSnapshotBeforeExit';
 import { ModalShareSnapshot } from '../snapshot/modals/modalShareSnapshot';
 import { DownloadStructureDialog } from '../snapshot/modals/downloadStructuresDialog';
-//import HotspotList from '../hotspot/hotspotList';
 import { loadDatasetCompoundsWithScores, loadDataSets } from '../datasets/redux/dispatchActions';
 import {
   resetDatasetsState,
@@ -39,7 +37,7 @@ import { useUpdateGridLayout } from './useUpdateGridLayout';
 import { createHtmlPortalNode, InPortal, OutPortal } from 'react-reverse-portal';
 import { ResizableLayout } from './ResizableLayout';
 import { loadMoleculesAndTagsNew } from './tags/redux/dispatchActions';
-import { getTagMolecules, getTags } from './tags/api/tagsApi';
+import { getTags } from './tags/api/tagsApi';
 import { compareTagsAsc } from './tags/utils/tagUtils';
 import {
   setLHSDataIsLoaded,
@@ -59,6 +57,7 @@ import {
   setTagEditorOpen,
   setMoleculeForTagEdit,
   setToastMessages,
+  setRHSDisplayAllMolecules,
   setLHSIsFullyRendered
 } from '../../reducers/selection/actions';
 import { LoadingContext } from '../loading';
@@ -83,8 +82,19 @@ import layout from '../../reducers/layout/layouts/draggable';
 import SnapshotList from '../snapshot/snapshotList';
 import SnapshotSavingProgressDialog from '../snapshot/modals/snapshotSavingProgressDialog';
 import { TooltipPathProvider } from '../tooltip/TooltipPathContext';
+import { ReviewWorkspace } from './review/ReviewWorkspace';
+import { RhsReviewPanel } from './review/RhsReviewPanel';
+import { ReviewLigandProvider } from './review/ReviewLigandProvider';
+import { ReviewScoreProvider } from './review/ReviewScoreProvider';
 
 const ReactGridLayout = WidthProvider(ResponsiveGridLayout);
+const reviewPanels = {
+  rhs: {
+    title: 'Design review',
+    notice: '** BEWARE: INTERACTIONS ARE AN EXPERIMENTAL FEATURE **',
+    content: <RhsReviewPanel />
+  }
+};
 
 const useStyles = makeStyles(theme => ({
   root: {
@@ -123,6 +133,7 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
 
   const customDatasets = useSelector(state => state.datasetsReducers.datasets);
   const target_on = useSelector(state => state.apiReducers.target_on);
+  const isDirectDisplay = useSelector(state => Object.keys(state.apiReducers.direct_access || {}).length > 0);
   const sessionProjectId = useSelector(state => state.projectReducers.currentProject.projectID);
   const isTrackingRestoring = false; //useSelector(state => state.trackingReducers.isTrackingCompoundsRestoring);
 
@@ -169,6 +180,9 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
       (!lhsDataIsLoaded || loadedTargetRef.current !== target_on || loadedProjectRef.current !== sessionProjectId);
 
     if (shouldLoadTarget) {
+      if (loadedTargetRef.current !== target_on && !isStateLoaded && !isDirectDisplay) {
+        dispatch(setRHSDisplayAllMolecules(true));
+      }
       loadedTargetRef.current = target_on;
       loadedProjectRef.current = sessionProjectId;
       dispatch(setLHSIsFullyRendered(false));
@@ -186,7 +200,16 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
         dispatch(setLHSDataIsLoaded(true));
       });
     }
-  }, [dispatch, target_on, sessionProjectId, isSnapshot, setMoleculesAndTagsAreLoading, lhsDataIsLoaded]);
+  }, [
+    dispatch,
+    target_on,
+    sessionProjectId,
+    isSnapshot,
+    isStateLoaded,
+    isDirectDisplay,
+    setMoleculesAndTagsAreLoading,
+    lhsDataIsLoaded
+  ]);
 
   /*
      Loading datasets
@@ -396,9 +419,7 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
   );
 });
 
-const PreviewContainer = withLoadingJobSpecs(
-  withLoadingProjects(withSnapshotManagement(withUpdatingTarget(withLoadingProtein(Preview))))
-);
+const PreviewContainer = withLoadingProjects(withSnapshotManagement(withUpdatingTarget(withLoadingProtein(Preview))));
 
 export default memo(props => {
   const { toastWarning } = useContext(ToastContext);
@@ -411,5 +432,13 @@ export default memo(props => {
     }
   }, [toastWarning]);
 
-  return <PreviewContainer {...props} />;
+  return (
+    <ReviewLigandProvider>
+      <ReviewScoreProvider>
+        <ReviewWorkspace panels={reviewPanels}>
+          <PreviewContainer {...props} />
+        </ReviewWorkspace>
+      </ReviewScoreProvider>
+    </ReviewLigandProvider>
+  );
 });

@@ -9,6 +9,7 @@ export const RDKitProvider = ({ children }) => {
 
   const [RDKitModule, setRDKitModule] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [initializationError, setInitializationError] = useState(null);
   const [RDKitReady, setRDKitReady] = useState(false);
 
   const isRDKitScriptLoaded = useSelector(state => state.apiReducers.rdkitScriptLoaded); // Check if the script is already loaded
@@ -22,6 +23,7 @@ export const RDKitProvider = ({ children }) => {
     script.crossOrigin = 'anonymous';
     script.async = true;
 
+    script.onerror = () => setInitializationError('Could not load the RDKit drawing library.');
     script.onload = async () => {
       // Poll until window.initRDKitModule is defined
       const waitForRDKit = () => {
@@ -66,6 +68,7 @@ export const RDKitProvider = ({ children }) => {
             }
           });
           if (!RDKit) {
+            setInitializationError('Could not initialize RDKit.');
             console.error('RDKIT - Failed to load RDKit module');
           } else {
             setRDKitModule(RDKit);
@@ -73,6 +76,7 @@ export const RDKitProvider = ({ children }) => {
           }
         }
       } catch (err) {
+        setInitializationError('Could not initialize RDKit.');
         console.error('Failed to initialize RDKit:', err);
       } finally {
         setLoading(false);
@@ -82,7 +86,9 @@ export const RDKitProvider = ({ children }) => {
     loadRDKit();
   }, [RDKitModule, RDKitReady, isRDKitScriptLoaded]);
 
-  return <RDKitContext.Provider value={{ RDKitModule, loading }}>{children}</RDKitContext.Provider>;
+  return (
+    <RDKitContext.Provider value={{ RDKitModule, loading, initializationError }}>{children}</RDKitContext.Provider>
+  );
 };
 
 export const useRDKit = () => useContext(RDKitContext);

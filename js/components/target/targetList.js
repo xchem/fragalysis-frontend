@@ -375,12 +375,6 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
     organism: 110,
     externalURL: 110
   });
-  const updateWidthForColumn = (column, width) => {
-    setPanelWidthForColumns({
-      ...panelWidthForColumns,
-      [column]: width
-    });
-  };
   const [panelWidth, setPanelWidth] = useState(110);
   const [panelWidthForTargetAccessString, setPanelWidthForTargetAccessString] = useState(140);
   const [panelWidthForInitDate, setPanelWidthForInitDate] = useState(90);
@@ -930,17 +924,6 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
       window.removeEventListener('mouseup', handleMouseUpInitDate);
     }
   }, [isResizingInitDate]);
-  // END RESIZER FOR INIT DATE COLUMN
-  // START RESIZER FOR SGC COLUMN
-  const handleMouseDownResizerSGC = () => {
-    setIsResizingSGC(true);
-    panelWidth !== undefined ? setPanelWidth(panelWidth) : setPanelWidth(180);
-
-    panelWidthForTargetAccessString !== undefined
-      ? setPanelWidthForTargetAccessString(panelWidthForTargetAccessString)
-      : setPanelWidthForTargetAccessString(130);
-  };
-
   const handleMouseMoveSGC = e => {
     if (!isResizingSGC) return;
     const deltaX = e.clientX - 333;

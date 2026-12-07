@@ -13,12 +13,24 @@ export const getTheme = () => {
     },
     components: {
       MuiCssBaseline: {
-        styleOverrides: {
+        styleOverrides: theme => ({
           html: {
             // Inherited by scrollable panels, independent of the browser or viewer color scheme.
             scrollbarColor: `${palette.dividerDark} ${palette.white}`
+          },
+          // Moorhen's ligand builder portals these elements to body with inline z-indices.
+          'body > .lhasa_menu, body > .lhasa_popover': {
+            zIndex: '1 !important'
+          },
+          'body > .lhasa_tooltip_popup': {
+            zIndex: '2 !important'
+          },
+          // Bare Poppers include Observations, Computed Inspirations and tag editors.
+          // Zero specificity preserves the higher layers supplied by MUI tooltips and autocomplete.
+          ':where(body > .MuiPopper-root)': {
+            zIndex: theme.zIndex.appBar - 1
           }
-        }
+        })
       },
       MuiButton: {
         defaultProps: {

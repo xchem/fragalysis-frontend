@@ -99,7 +99,7 @@ const ObservationUnifiedView = memo(
         displayImageWidth = imageWidth,
         onDetailHeightChange = undefined,
         viewConfig = LHS_OBSERVATION_VIEW_CONFIG,
-        getComputedInspirations = undefined,
+        detailControlProps,
         previousPose = null,
         nextPose = null,
         poseTransferConfig,
@@ -125,7 +125,7 @@ const ObservationUnifiedView = memo(
       const viewParams = useSelector(state => state.nglReducers.viewParams);
       const tagList = useSelector(state => state.apiReducers.tagList);
       const tagCategories = useSelector(state => state.apiReducers.categoryList);
-      const filteredSmilesQuery = useSelector(state => getFilterSmileQuery(state));
+      const filteredSmilesQuery = useSelector(state => viewConfig.getFilterSmileQuery?.(state) ?? getFilterSmileQuery(state));
 
       const isObservationDialogOpen = useSelector(state => state.selectionReducers.isObservationDialogOpen);
 
@@ -391,7 +391,7 @@ const ObservationUnifiedView = memo(
                   observations={observations}
                   ligandRepresentations={ligandRepresentations}
                   viewConfig={viewConfig}
-                  getComputedInspirations={getComputedInspirations}
+                  detailControlProps={detailControlProps}
                   previousPose={previousPose}
                   nextPose={nextPose}
                   poseTransferConfig={poseTransferConfig}
