@@ -11,11 +11,13 @@ import { setRHSDisplayAllMolecules, setRHSSelectedTags } from '../../../reducers
 import { molecule } from '../molecule/redux/reducer';
 import { setSearchStringOfHitNavigator } from '../molecule/redux/actions';
 import { RhsReviewPanel } from './RhsReviewPanel';
+import { savePersonalReview } from './reviewCommentApi';
 import { ReviewContext } from './ReviewContext';
 import { ToastContext } from '../../toast';
 
 jest.mock('../../rdkit/RDKitContext', () => ({ useRDKit: () => ({ RDKitModule: null, loading: false }) }));
 jest.mock('./reviewDataApi', () => ({ loadReviewScoreData: jest.fn(async () => ({ definitions: [], records: [] })) }));
+jest.mock('./reviewCommentApi', () => ({ ...jest.requireActual('./reviewCommentApi'), savePersonalReview: jest.fn() }));
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 7 } }));
 
 const observations = [1, 2, 3].map(id => ({ id, code: `v${id}a`, cmpd: id, tags_set: id < 3 ? [id] : [] }));
@@ -31,7 +33,7 @@ const OrderingControls = () => {
 };
 
 describe('rhs review observation cards', () => {
-  it('shows both datasets, follows tag/search/ordering state, and leaves images inactive', () => {
+  it('shows both datasets, follows tag/search/ordering state, and leaves images inactive', async () => {
     expect.hasAssertions();
     const originalObserver = global.ResizeObserver;
     global.ResizeObserver = class {
@@ -106,7 +108,15 @@ describe('rhs review observation cards', () => {
         'v1a'
       ]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Comments for v1a' }), { target: { value: 'Look again' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Select red personal grade for v1a' }));
+      savePersonalReview.mockResolvedValueOnce({
+        id: 101,
+        site_observation: 1,
+        status: 'BAD',
+        comment: 'None',
+        user: 7
+      });
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Select red personal grade for v1a' })));
+      expect(savePersonalReview).toHaveBeenCalledWith(1, 'BAD', 'None', 7);
       act(() => viewStore.dispatch(setSearchStringOfHitNavigator('v2', 'rhs')));
       expect(screen.getAllByRole('listitem')).toHaveLength(1);
       expect(screen.getByRole('listitem')).toHaveAttribute('aria-label', 'v2a');

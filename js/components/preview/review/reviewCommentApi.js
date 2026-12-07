@@ -25,7 +25,7 @@ export const savePersonalReview = async (observationId, grade, comment, user) =>
       throw new Error('The server could not accept this review. Your grade and comment are kept.');
     }
     if (error.response?.status === 403 || error.response?.status === 401) {
-      throw new Error('Sign in with permission to comment. Your draft is kept.');
+      throw new Error('Sign in with permission to save a review. Your draft is kept.');
     }
     throw new Error('Save could not be confirmed. Check History before retrying.');
   }

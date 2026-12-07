@@ -38,7 +38,7 @@
         "columnSorting": "Existing table column sorting is active. Choose a Sort by property to replace it; column filters remain unchanged",
         "showInspiration": "Display this inspiration ligand independently without moving the camera",
         "hideInspiration": "Hide this inspiration ligand without releasing the design group or moving the camera",
-        "setGrade": "Select {{colour}} as your personal grade for {{label}}. Save comment submits your grade and comment together.",
+        "setGrade": "Save {{colour}} as your personal grade for {{label}} with the comment “None”. Save comment adds a separate review with your written comment.",
         "gradeLogin": "Log in to add your personal grade and comment. Quality summaries remain available.",
         "mainStatusFilter": "Filter both design lists by {{grade}} main status. Selecting several colours includes any of them; clearing every colour removes this filter. Displayed designs stay in Review",
         "exportPreview": "Export all designs in this target",

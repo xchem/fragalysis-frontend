@@ -7,7 +7,11 @@ import { getQualityStatusPages, postQualityStatuse } from "./api";
  * @param {Array} statuses
  */
 export const setQualityStatusesAction = statuses => (dispatch, getState) => {
-  statuses.sort((a, b) => a.timestamp < b.timestamp ? 1 : -1);
+  // Match review history and export when two saves have the same timestamp.
+  statuses.sort((a, b) => {
+    if (a.timestamp === b.timestamp) return b.id - a.id;
+    return a.timestamp < b.timestamp ? 1 : -1;
+  });
   dispatch(setQualityStatuses(statuses));
 };
 
