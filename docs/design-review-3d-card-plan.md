@@ -302,6 +302,23 @@ The four tag actions now use the panel width with compact spacing. The user’s 
 
 **Recommended manual check.** With the same inspiration displayed in the main Preview and in a rotated card, hide it using the eye and then click the target. Confirm the main view centers while the card retains its rotation and hidden ligand. User acceptance is pending.
 
+### Follow-up. Restore chlorine bonds in the 3D card, 2026-12-07
+
+The reported v28a/P377 design and its DENV2-RdRp-x0153b inspiration each contain a single carbon–chlorine bond. Moorhen 1.2.0-beta.0 produces a PDB atom named `Cl1` and a ligand dictionary that names it `CL1`. Its native bond mesh consequently omits the bond. The two chlorines are 0.23 Å apart in the overlaid structures.
+
+The card enables a molecule-local correction in the existing adapter. For a chlorine-bearing MOL/SDF it runs Moorhen's coordinate-preserving conversion, matches the PDB chlorine name to the uppercase numbered chlorine entry in that molecule's generated dictionary, and loads the dictionary before drawing. An absent matching entry leaves the name as supplied. The original MOL/SDF still supplies the card fit and contact inputs. [Card host](../js/components/moorhenView/card/mountCardViewer.js) · [Moorhen adapter](../js/viewer/MoorhenViewerAdapter.js)
+
+**Risk assessment.** Keep the workaround for the pinned beta. The change is confined to the card's in-memory import. Every restored bond in the browser comparison matched the original MOL bond table. Nearby double-bond drawing offsets shifted by up to about 0.003 Å while the atoms retained their coordinates. The remaining dependency is Moorhen's generated PDB and dictionary format. When upgrading Moorhen, repeat the comparison with the workaround switched off. If the native importer draws the source bonds correctly, remove the workaround.
+
+| Verification | Result |
+| --- | --- |
+| Browser comparison using the production card frame | **PASS.** Compared imports in Edge with the correction off and on for v28a, DENV2-RdRp-x0153b, 6xd0-a, v4a, v53a, v307a and v350a from Flavi_NS5_RdRp. Verified all 12 added bonds against the source atom pairs, including the N–Cl bond in v307a. All atom positions matched and all previously rendered bond segments were retained. All three of v28a's ligands also loaded together and its inspiration could be hidden and shown again. |
+| Controls and limits | **PASS.** The chlorine-free 5hmx-a file, the same file with chlorine mentioned in an SDF comment, and a salt with a separate chloride ion produced matching geometry before and after the change. A V3000 copy of v53a recovered both bonds. The native converter rejected a standalone chloride fixture and two minimal dichloromethane fixtures in both paths. These three inputs cannot verify rendering. |
+| Automated checks | **PASS.** The full Jest run passed 1,006 tests in 138 suites. After tightening the input checks, the focused card, adapter and boundary suites passed 91 tests, including conversion and dictionary failure cleanup. The final adapter rerun passed 82 tests. The production build and Webpack stats check passed with the two bundle-size warnings. The asset check verified 262 files. |
+| Deployment and acceptance | **NOT RUN.** The browser loaded the local production card with files from the target. The local Django stack was offline. Deployed Preview and user acceptance remain pending. |
+
+**Recommended manual check.** Open v28a/P377 in 3D, hide both inspirations, and rotate the design to see its C–Cl bond. Show DENV2-RdRp-x0153b again and rotate to inspect its bond in the overlay.
+
 ## Open questions and deferred scope
 
 The product decisions needed to plan the feature are resolved. Stage 5 measured five visible 3D cards on one Windows machine. Each extra live viewer added 21 worker scopes on that machine, and five cards plus Preview exceeded 21 GiB of Chrome-attributed memory. Larger grids and other hardware remain unmeasured. User acceptance is pending. Per-map contour editors, additional density types and protein display are outside this revision.

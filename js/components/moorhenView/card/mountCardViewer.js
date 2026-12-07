@@ -76,6 +76,7 @@ export async function mountCardViewer({ assetRoot, signal, onReady, onError }) {
                 glRef,
                 store,
                 monomerLibraryPath,
+                matchChlorineAtomNames: true,
                 containerElement: container
               });
               adapter.resize();
