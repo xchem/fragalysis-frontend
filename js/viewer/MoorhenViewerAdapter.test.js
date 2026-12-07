@@ -273,7 +273,9 @@ const createMolecule = (molNo = 1) => {
     drawBiomolecule: jest.fn(),
     buffersInclude: jest.fn(() => true),
     centreOn: jest.fn(() => Promise.resolve()),
+    addDict: jest.fn(),
     delete: jest.fn(() => Promise.resolve()),
+    forget: jest.fn(),
     isVisible: jest.fn(() => true),
     loadToCootFromFile: jest.fn(function() {
       this.molNo = molNo;
@@ -319,9 +321,9 @@ const createMap = (molNo = 2) => ({
   })
 });
 
-const createAdapter = ({ molecule = createMolecule().molecule, map = createMap() } = {}) => {
+const createAdapter = ({ molecule = createMolecule().molecule, map = createMap(), matchChlorineAtomNames } = {}) => {
   const store = createStore();
-  const commandCentre = { current: { activeMessages: [] } };
+  const commandCentre = { current: { activeMessages: [], cootCommand: jest.fn() } };
   const canvas = document.createElement('canvas');
   canvas.toDataURL = jest.fn(() => 'data:image/png');
   const glRef = { current: { canvasRef: { current: canvas }, resize: jest.fn() } };
@@ -329,7 +331,13 @@ const createAdapter = ({ molecule = createMolecule().molecule, map = createMap()
   MoorhenMap.mockImplementation(() => map);
 
   return {
-    adapter: new MoorhenViewerAdapter({ instance: { store, commandCentre: commandCentre.current }, commandCentre, glRef, store }),
+    adapter: new MoorhenViewerAdapter({
+      instance: { store, commandCentre: commandCentre.current },
+      commandCentre,
+      glRef,
+      store,
+      matchChlorineAtomNames
+    }),
     canvas,
     commandCentre,
     glRef,
@@ -1060,6 +1068,91 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     await adapter.loadMolecule(sdf, { name: 'reference', fromString: true });
     expect(molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'reference.mol' }));
     expect(molecule.loadToCootFromString).not.toHaveBeenCalled();
+  });
+
+  it('matches review-card chlorine names to each molecule dictionary before drawing', async () => {
+    expect.hasAssertions();
+    const { adapter, commandCentre } = createAdapter({ matchChlorineAtomNames: true });
+    const sdf = [
+      'ligand',
+      '  Fragalysis',
+      '',
+      '  3  2  0  0  0  0            999 V2000',
+      '   -7.1783  -71.8622  -18.0296 Cl',
+      '   -8.7393  -71.2607  -18.4085 C',
+      '   -9.2250  -69.6650  -17.7600 Cl',
+      '  1  2  1  0',
+      '  2  3  1  0',
+      'M  END'
+    ].join('\n');
+    const chlorine = 'HETATM   11 Cl1  UNL     1      -7.178 -71.862 -18.030  1.00  0.00          CL  ';
+    const secondChlorine = 'HETATM   12 Cl12 UNL     1      -9.225 -69.665 -17.760  1.00  0.00          CL  ';
+    const carbon = 'HETATM    7  C7  UNL     1      -8.739 -71.261 -18.409  1.00  0.00           C  ';
+    const pdb = [chlorine, secondChlorine, carbon].join('\r\n');
+    const dictionaries = ['UNL CL1 Cl CL\nUNL CL12 Cl CL', '# CL1\nUNL Cl1 Cl CL\nUNL CL12 Cl CL'];
+    const convert = commandCentre.current.cootCommand;
+    for (const [index, name] of ['design-445', 'inspiration-3'].entries()) {
+      const { molecule, representation } = createMolecule(index);
+      MoorhenMolecule.mockImplementationOnce(() => molecule);
+      convert.mockResolvedValueOnce({
+        data: { result: { status: 'Completed', result: { first: pdb, second: dictionaries[index] } } }
+      });
+      await adapter.loadObject({
+        target: { name, OBJECT_TYPE: 'LIGAND', sdf_info: sdf },
+        markAsRightSideLigand: index === 0
+      });
+      expect(convert).toHaveBeenLastCalledWith(
+        { command: 'mol_text_to_pdb', commandArgs: [sdf, 'UNL', 10, 100, true, false], returnType: 'str_str_pair' },
+        true
+      );
+      const expected = [
+        index === 0 ? chlorine.replace('Cl1', 'CL1') : chlorine,
+        secondChlorine.replace('Cl12', 'CL12'),
+        carbon
+      ];
+      expect(molecule.loadToCootFromString).toHaveBeenCalledWith(expected.join('\r\n'), name + '.mol');
+      expect(molecule.addDict).toHaveBeenCalledWith(dictionaries[index]);
+      expect(molecule.addDict.mock.invocationCallOrder[0]).toBeLessThan(
+        representation.draw.mock.invocationCallOrder[0]
+      );
+      expect(adapter.contactInputs.get(molecule)).toStrictEqual({ sdf });
+    }
+
+    const withoutDictionary = createMolecule().molecule;
+    MoorhenMolecule.mockImplementationOnce(() => withoutDictionary);
+    convert.mockResolvedValueOnce({ data: { result: { status: 'Completed', result: { first: pdb, second: '' } } } });
+    await adapter.loadMolecule(sdf, { name: 'no-dictionary', fromString: true });
+    expect(withoutDictionary.loadToCootFromString).toHaveBeenCalledWith(pdb, 'no-dictionary.mol');
+    expect(withoutDictionary.addDict).not.toHaveBeenCalled();
+
+    const main = createAdapter();
+    await main.adapter.loadMolecule(sdf, { name: 'main', fromString: true });
+    expect(main.molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'main.mol' }));
+
+    const control = createAdapter({ matchChlorineAtomNames: true });
+    const chlorineInMetadata = sdf.replace(/ Cl\n/g, ' Br\n') + '\n>  <comment>\nCl\n\n$$$$';
+    await control.adapter.loadMolecule(chlorineInMetadata, { name: 'control', fromString: true });
+    expect(control.molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'control.mol' }));
+  });
+
+  it.each(['conversion', 'dictionary'])('cleans up after a review-card chlorine %s failure', async failure => {
+    expect.hasAssertions();
+    const { adapter, commandCentre, molecule } = createAdapter({ matchChlorineAtomNames: true });
+    const sdf =
+      'ligand\n  Fragalysis\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\n' +
+      'M  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 Cl 0 0 0 0 CHG=-1\nM  V30 END ATOM\nM  V30 END CTAB\nM  END';
+    const result =
+      failure === 'conversion'
+        ? { status: 'Exception' }
+        : { status: 'Completed', result: { first: 'HETATM', second: 'UNL CL1 Cl CL' } };
+    commandCentre.current.cootCommand.mockResolvedValue({ data: { result } });
+    molecule.addDict.mockRejectedValue(new Error('Invalid dictionary'));
+    await expect(adapter.loadMolecule(sdf, { name: 'ligand', fromString: true })).rejects.toThrow(
+      failure === 'conversion' ? 'Unable to convert ligand.mol' : 'Invalid dictionary'
+    );
+    expect(molecule.forget).toHaveBeenCalledTimes(failure === 'conversion' ? 1 : 0);
+    expect(molecule.delete).toHaveBeenCalledTimes(failure === 'dictionary' ? 1 : 0);
+    expect(adapter.getObject('ligand')).toBeUndefined();
   });
 
   it('loads protein and ligand molecules with mapped styles and selections', async () => {
