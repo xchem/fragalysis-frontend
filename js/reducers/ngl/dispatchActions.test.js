@@ -24,6 +24,19 @@ describe("testing ngl reducer's async actions", () => {
   const middlewares = [thunk]; // add your middlewares like `redux-thunk`
   const mockStore = configureStore(middlewares);
 
+  it.each([OBJECT_TYPE.HIT_PROTEIN, OBJECT_TYPE.COMPLEX])(
+    'rejects a missing %s receptor before queuing a render',
+    async type => {
+      const store = mockStore({});
+      const stage = new ViewerAdapter();
+      const load = jest.spyOn(stage, 'loadObject');
+      const target = { name: 'v23b', OBJECT_TYPE: type, prot_url: null };
+      await expect(store.dispatch(loadObject({ stage, target }))).rejects.toThrow('receptor file');
+      expect(load).not.toHaveBeenCalled();
+      expect(store.getActions()).toHaveLength(0);
+    }
+  );
+
   it('waits for native multi-ligand focusing before recording the camera', async () => {
     expect.hasAssertions();
     const store = mockStore({ apiReducers: { all_mol_lists: [{ id: 1, virtual_name: 'v1' }, { id: 2, code: 'hit' }] } });

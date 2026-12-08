@@ -28,6 +28,7 @@ export const ReviewGrid = ({
   renderImage,
   renderActions,
   renderDetails,
+  onVisibleIds,
   scale = 1,
   Card = ReviewCard
 }) => {
@@ -52,6 +53,17 @@ export const ReviewGrid = ({
   const end = viewport.width && viewport.height ? endRow * columns : 0;
   const orderKey = useMemo(() => JSON.stringify(items.map(item => item.id)), [items]);
   const mountedItems = useMemo(() => items.slice(start, end), [items, start, end]);
+  // Overscanned cards are mounted too. Only the rows inside the viewport get score priority.
+  const visibleStart = Math.floor((top + gap) / stride) * columns;
+  const visibleEnd = end && Math.ceil((top + height) / stride) * columns;
+  const visibleKey = useMemo(
+    () => onVisibleIds && JSON.stringify(items.slice(visibleStart, visibleEnd).map(item => item.id)),
+    [items, visibleStart, visibleEnd, onVisibleIds]
+  );
+  useLayoutEffect(() => {
+    if (onVisibleIds) onVisibleIds(JSON.parse(visibleKey));
+  }, [onVisibleIds, visibleKey]);
+  useLayoutEffect(() => () => onVisibleIds?.([]), [onVisibleIds]);
   const committedPlacements = useRef(new Map());
   const placements = useMemo(() => {
     // A keyed child behind a retained sibling is moved in the DOM by React.

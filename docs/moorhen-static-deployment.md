@@ -84,6 +84,86 @@ Ingress installations differ in whether response-header snippets are permitted. 
 headers through the platform's supported response-header policy and verify them after deployment rather than
 assuming an annotation was accepted.
 
+## Response compression on the Tibor development stack
+
+The backend image copies `nginx.conf` into `/etc/nginx/nginx.conf`. Its site configuration
+(`django_nginx.conf`) serves `/static/` from `/code` and proxies API requests to Django. In the checked-out
+backend configuration, `gzip on` is active but the MIME type list is commented out. The nginx default covers
+HTML. On 8 December 2026 the public Tibor route returned uncompressed JavaScript, WASM and score JSON to
+clients advertising gzip. Check the effective configuration with `nginx -T` in the serving pod. If the
+ingress owns compression, apply the equivalent policy there.
+
+At the compression layer, enable the MIME types used by the static and API locations. For the backend nginx
+image, update the existing gzip section in the `http` block, rebuild the image and roll it out to Tibor.
+An example configuration is below.
+
+```nginx
+gzip on;
+gzip_types application/javascript text/javascript application/wasm application/json text/css;
+gzip_min_length 1024;
+gzip_vary on;
+gzip_proxied any;
+gzip_comp_level 5;
+```
+
+Keep the WASM MIME type, worker COEP and page isolation headers. Preserve API cache controls. If setting a
+long freshness lifetime, limit it to content-hashed bundle names. Native Moorhen asset URLs currently have
+stable names and need revalidation or a package-versioned URL. The nginx directives are documented in the
+[ngx_http_gzip_module reference](https://nginx.org/en/docs/http/ngx_http_gzip_module.html).
+
+After rollout, run real GET requests through the public host. Replace the JavaScript name with the main
+bundle linked by the current Preview page. Check a target-data response as well as a static binary.
+
+```sh
+origin=https://fragalysis-tibor-default.xchem-dev.diamond.ac.uk
+main_bundle=main-cde9476789db5b244eb6.js
+for asset in "/static/bundles/$main_bundle" /static/bundles/moorhen/MoorhenAssets/wasm/moorhen64.wasm '/api/assay_data_property/?target=1'; do
+  curl -fsS --compressed -H 'Accept-Encoding: gzip' -D - -o /dev/null -w 'wire bytes %{size_download}\n' "$origin$asset"
+done
+```
+
+Use the actual hash in that command. Expect HTTP 200, `Content-Encoding: gzip`, `Vary: Accept-Encoding`
+and the original MIME type. Repeat a GET with `Accept-Encoding: identity` to compare transferred bytes.
+
+## Measured HTTP gzip on Diamond staging and production, 8 December 2026
+
+Only HTML carried `Content-Encoding: gzip` among 56 successful public resource URLs, 28 per host. Each URL
+was requested anonymously twice using GET, first with `Accept-Encoding: gzip` and then with
+`Accept-Encoding: identity`. “None” below means the gzip request returned no HTTP content encoding.
+The table gives the MIME types the server actually returned. These observations cover the sampled routes
+and do not establish the configuration for every route or signed-in response.
+
+| Response Content-Type | Sample resources | Staging | Production |
+| --- | --- | --- | --- |
+| `text/html; charset=utf-8` | React landing page and browsable API page | Gzip | Gzip |
+| `application/json` | Targets, observations, poses and Moorhen manifest | None | None |
+| `application/javascript` | Main frontend bundle and Coot worker | None | None |
+| `application/wasm` | 32-bit and 64-bit Coot binaries | None | None |
+| `text/css` | Bootstrap stylesheet from the browsable API | None | None |
+| `text/plain` | Bundle licence text | None | None |
+| `application/x-pilot` | PDB, MOL, SMILES and CCP4 files from the target media route. The production sample also included SDF. | None | None |
+| `application/octet-stream` | Moorhen's CIF dictionary, MTZ reflections, data archive and the browsable API's TrueType font | None | None |
+| `image/svg+xml` | SVG glyphs | None | None |
+| `image/png` | API grid image and Moorhen logo | None | None |
+| `font/woff` | WOFF font | None | None |
+| `font/woff2` | WOFF2 font | None | None |
+| `application/vnd.ms-fontobject` | EOT font | None | None |
+| `image/x-icon` | Moorhen favicon | No successful ICO sample | None |
+
+The `data.tar.gz` files on both hosts already contain gzip data (first bytes `1f 8b`). Each was served
+as `application/octet-stream` without an additional HTTP encoding. Both hosts also returned gzipped HTML
+404 pages for `/favicon.ico`. The table classifies only successful file responses.
+
+The staging and production 64-bit Coot binaries advertised 19,350,065 and 17,168,329 bytes, respectively,
+with identical lengths under both request settings and the raw WASM signature. Production uses the older
+asset layout. [Staging Coot binary](https://fragalysis.xchem.diamond.ac.uk/static/bundles/moorhen/MoorhenAssets/wasm/moorhen64.wasm) · [Production Coot binary](https://fragalysis.diamond.ac.uk/static/bundles/moorhen/moorhen64.wasm)
+
+The 25-observation JSON samples were 75,197 bytes on staging (Flavi_NS5_RdRp) and 76,004 bytes on production
+(CoV-Mpro) under both request settings. The landing HTML bodies in this run were 699 bytes with gzip and
+1,126 with identity on staging, and 519 and 791 bytes on production. Large asset checks used full GET requests
+without a Range header, inspected the response headers and read the first 64 body bytes before closing.
+[Staging observations](https://fragalysis.xchem.diamond.ac.uk/api/site_observations/?target=19&limit=25&format=json) · [Production observations](https://fragalysis.diamond.ac.uk/api/site_observations/?target=41&limit=25&format=json)
+
 ## External Resources
 
 `Cross-Origin-Embedder-Policy: require-corp` blocks cross-origin subresources unless they opt in through CORS or a

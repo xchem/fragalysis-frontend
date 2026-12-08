@@ -1,4 +1,4 @@
-export function createReviewCardFrame(container, { title, scriptUrl, assetRoot, onReady, onError }) {
+export function createReviewCardFrame(container, { title, scriptUrl, assetRoot, onReady, onError, onStarting }) {
   const controller = new AbortController();
   const frame = document.createElement('iframe');
   frame.title = title;
@@ -22,6 +22,7 @@ export function createReviewCardFrame(container, { title, scriptUrl, assetRoot, 
     const start = async () => {
       const cleanup = await frame.contentWindow.FragalysisReviewCard.mount({
         assetRoot,
+        onStarting: () => !controller.signal.aborted && onStarting?.(),
         onReady: adapter => !controller.signal.aborted && onReady(adapter),
         onError: report,
         signal: controller.signal

@@ -3,7 +3,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { moorhenProofConfig } from '../../../config/moorhenProof';
 import { makeStyles } from '../../../ui/styles';
 import { createReviewCardFrame } from '../../moorhenView/card/createReviewCardFrame';
-import { describeCardScene, loadCardLigands, scheduleCardStartup } from './reviewCardScene';
+import { MOORHEN_INITIALIZATION_TIMEOUT_MS } from '../../moorhenView/useMoorhenStartupFailure';
+import { describeCardScene, prepareCardLigands, loadCardLigands, scheduleCardStartup } from './reviewCardScene';
 import { CardEventMaps } from './ReviewEventMap';
 import { useCardView } from './ReviewCardView';
 
@@ -28,7 +29,7 @@ function CardScene({ description, camera, inspirations, retry }) {
   const classes = useStyles();
   const { setLigandScene, savedHiddenIds } = useCardView();
   const slot = useRef(null);
-  const [status, setStatus] = useState({ loading: true, text: 'Loading 3D ligands…' });
+  const [status, setStatus] = useState({ loading: true, text: 'Waiting for a 3D viewer slot…' });
   useLayoutEffect(() => {
     const scene = JSON.parse(description);
     const request = new AbortController();
@@ -45,20 +46,45 @@ function CardScene({ description, camera, inspirations, retry }) {
     };
     const fail = error => {
       if (signal.aborted) return;
-      setStatus({ text: error.message || String(error), failed: true });
+      setStatus({ text: error?.message || String(error), failed: true });
       dispose();
     };
     const cancelWaiting = scheduleCardStartup(done => {
       release = done;
-      timer = setTimeout(() => fail(new Error('3D card initialization timed out.')), 300000);
+      let viewerStage = 'Downloading 3D viewer';
+      let downloading = scene.ligands.some(ligand => ligand.url);
+      const showStage = () => {
+        if (signal.aborted) return;
+        const stages = [viewerStage, downloading && 'Downloading ligand coordinates'].filter(Boolean);
+        if (stages.length) setStatus({ loading: true, text: stages.join(' · ') + '…' });
+      };
+      showStage();
+      timer = setTimeout(
+        () => fail(new Error('3D card initialization timed out after 50 minutes.')),
+        MOORHEN_INITIALIZATION_TIMEOUT_MS
+      );
       try {
+        const coordinates = prepareCardLigands(scene, signal);
+        coordinates.then(() => {
+          downloading = false;
+          showStage();
+        }, fail);
         close = createReviewCardFrame(slot.current, {
           title: '3D ligands for ' + scene.ligands[0].label,
           scriptUrl: new URL('review-card-' + __webpack_hash__ + '.js', window.__FRAGALYSIS_BUNDLE_BASE_URL__).href,
           assetRoot: new URL(moorhenProofConfig.assetUrl + '/MoorhenAssets', document.baseURI).href,
           onError: fail,
+          onStarting: () => {
+            viewerStage = 'Starting Moorhen';
+            showStage();
+          },
           onReady: async viewer => {
-            const { displayed, missing } = await loadCardLigands(viewer, scene, signal);
+            viewerStage = '';
+            showStage();
+            const prepared = await coordinates;
+            signal.throwIfAborted();
+            setStatus({ loading: true, text: 'Rendering 3D ligands…' });
+            const { displayed, missing } = await loadCardLigands(viewer, prepared, scene, signal);
             const names = new Set(displayed.map(ligand => ligand.name));
             await Promise.all(
               savedHiddenIds()
@@ -66,6 +92,8 @@ function CardScene({ description, camera, inspirations, retry }) {
                 .filter(name => names.has(name))
                 .map(name => viewer.setNamedObjectVisibility(name, false))
             );
+            if (signal.aborted) return;
+            setStatus({ loading: true, text: 'Fitting the 3D view…' });
             while (!signal.aborted) {
               const canvas = viewer.getRendererElement();
               if (canvas?.clientWidth && canvas.clientHeight && canvas.width && canvas.height) break;

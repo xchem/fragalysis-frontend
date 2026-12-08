@@ -53,6 +53,9 @@ export const loadObject = ({
   center
 }) => async (dispatch, getState) => {
   console.log('loadObject - entry');
+  if ([OBJECT_TYPE.HIT_PROTEIN, OBJECT_TYPE.COMPLEX].includes(target.OBJECT_TYPE) && target.prot_url === null) {
+    throw new Error(`The receptor file for ${target.name} is unavailable.`);
+  }
   dispatch(setIsNGLQueueEmpty(false));
   const viewerAdapter = asViewerAdapter(stage);
   if (viewerAdapter) {

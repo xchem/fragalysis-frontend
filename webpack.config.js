@@ -31,6 +31,7 @@ module.exports = {
   },
 
   output: {
+    chunkLoadTimeout: 20 * 60 * 1000,
     path: path.resolve(__dirname, 'bundles'),
     filename: '[name]-[fullhash].js',
     chunkFilename: '[name]-[contenthash].js',

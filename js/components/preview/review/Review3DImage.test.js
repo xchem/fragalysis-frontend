@@ -206,7 +206,6 @@ describe('3D review image', () => {
     try {
       mount(member('1', { virtual_ligand_mol: '/design.mol' }));
       choose('3D');
-      visible(true);
       let finish;
       fetchCoordinates.mockImplementationOnce(
         () =>
@@ -214,21 +213,50 @@ describe('3D review image', () => {
             finish = resolve;
           })
       );
+      visible(true);
+      expect(screen.getByRole('status')).toHaveTextContent('Downloading 3D viewer · Downloading ligand coordinates');
+      act(() => frames[0].onStarting());
+      expect(screen.getByRole('status')).toHaveTextContent('Starting Moorhen · Downloading ligand coordinates');
       const first = viewer();
-      const loading = frames[0].onReady(first);
+      let loading;
+      act(() => {
+        loading = frames[0].onReady(first);
+      });
+      expect(screen.getByRole('status').textContent).toBe('Downloading ligand coordinates… ');
       choose('2D');
       finish({ ok: true, text: async () => sdf });
       await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
       expect(first.loadObject).not.toHaveBeenCalled();
       expect(first.centerReviewLigands).not.toHaveBeenCalled();
       choose('3D');
-      visible(true);
       fetchCoordinates.mockResolvedValueOnce({ ok: false, status: 404 });
-      await act(async () => frames[1].onReady(first).catch(frames[1].onError));
+      visible(true);
+      await act(async () => {});
       expect(screen.getByRole('status')).toHaveTextContent('Unable to show design 1');
+      expect(frames[1].close).toHaveBeenCalledTimes(1);
       choose('Retry');
       await act(async () => frames[2].onReady(first));
       expect(first.centerReviewLigands).toHaveBeenCalledWith([{ name: 'design-1', sdf }]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('immediately reports startup failure and lets the user retry with a fresh frame', async () => {
+    expect.hasAssertions();
+    const { mount, frames, visible, restore } = setup();
+    try {
+      mount(member('1', { sdf_info: sdf }));
+      choose('3D');
+      visible(true);
+      await act(async () => frames[0].onStarting());
+      expect(screen.getByRole('status')).toHaveTextContent('Starting Moorhen');
+      act(() => frames[0].onError(new Error('Coot failed to initialize')));
+      expect(screen.getByRole('status')).toHaveTextContent('Coot failed to initialize');
+      choose('Retry');
+      expect(frames).toHaveLength(2);
+      await act(async () => frames[1].onReady(viewer()));
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     } finally {
       restore();
     }

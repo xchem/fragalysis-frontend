@@ -21,6 +21,7 @@ module.exports = {
   },
 
   output: {
+    chunkLoadTimeout: 20 * 60 * 1000,
     crossOriginLoading: 'anonymous',
     path: path.resolve(__dirname, 'bundles'),
     filename: '[name]-[fullhash].js',

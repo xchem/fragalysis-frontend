@@ -24,7 +24,7 @@ const useStyles = makeStyles({
   value: { minWidth: 0, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 });
 
-export const ReviewScoreRow = ({ item, definitions }) => {
+export const ReviewScoreRow = ({ item, definitions, status }) => {
   const classes = useStyles();
   const dispatch = useDispatch();
   const header = useSelector(state => state.selectionReducers.review?.scoreDisplay?.headerMetric);
@@ -33,7 +33,9 @@ export const ReviewScoreRow = ({ item, definitions }) => {
   const selected = override || getHeaderReviewMetric(options, header);
   const metric = options.find(option => option.id === selected);
   const score = metric ? getReviewScore(item, selected) : { available: false, reason: 'metric-unavailable' };
-  const text = selected ? formatReviewScore(score) : 'No scores available';
+  let text = selected ? formatReviewScore(score) : 'No scores available';
+  if (status === 'loading') text = 'Loading scores…';
+  if (status === 'error') text = 'Scores could not be loaded';
   return (
     <TooltipPathProvider absolute path="fragalysis.preview.review">
       <div className={classes.root}>

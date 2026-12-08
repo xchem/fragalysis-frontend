@@ -124,6 +124,8 @@ const useStyles = makeStyles(theme => ({
 const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
   const classes = useStyles();
   const theme = useTheme();
+  const [moorhenError, setMoorhenError] = useState(null);
+  const handleMoorhenFailure = useCallback(error => setMoorhenError(error), []);
 
   const dispatch = useDispatch();
 
@@ -195,9 +197,9 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
       dispatch(setMoleculeTags([]));
       dispatch(setCategoryList([]));
       dispatch(resetDatasetsState());
-      dispatch(loadMoleculesAndTagsNew(target_on)).then(() => {
+      dispatch(loadMoleculesAndTagsNew(target_on)).then(loaded => {
         dispatch(setLHSDataIsLoading(false));
-        dispatch(setLHSDataIsLoaded(true));
+        dispatch(setLHSDataIsLoaded(loaded));
       });
     }
   }, [
@@ -402,7 +404,7 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
         </ReactGridLayout>
       </div>
       <InPortal node={nglPortal}>
-        <ViewerView div_id={VIEWS.MAJOR_VIEW} deferInitialPresentation />
+        <ViewerView div_id={VIEWS.MAJOR_VIEW} deferInitialPresentation onInitializationFailure={handleMoorhenFailure} />
       </InPortal>
       <NewSnapshotModal />
       <ModalShareSnapshot />
@@ -413,7 +415,7 @@ const Preview = memo(({ isStateLoaded, hideProjects, isSnapshot = false }) => {
       <PickProjectModal />
       <EditSnapshotDialog />
       <RenderingProgressDialog />
-      <DataDownloadProgressDialog />
+      <DataDownloadProgressDialog moorhenError={moorhenError} />
       <SnapshotSavingProgressDialog />
     </>
   );

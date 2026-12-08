@@ -14,9 +14,8 @@ export const describeCardScene = item => ({
   missing: item.missingInspirationIds || []
 });
 
-export async function loadCardLigands(viewer, scene, signal) {
-  const displayed = [];
-  const missing = [...scene.missing];
+export async function prepareCardLigands(scene, signal) {
+  const coordinates = [];
   for (const [index, ligand] of scene.ligands.entries()) {
     signal.throwIfAborted();
     const design = index === 0;
@@ -31,6 +30,26 @@ export async function loadCardLigands(viewer, scene, signal) {
       signal.throwIfAborted();
       // Check mass and geometry before drawing so an invalid inspiration cannot spoil the group's fit.
       readReviewLigandAtoms(sdf);
+      coordinates.push({ ligand, design, name, sdf });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (design) throw new Error(`Unable to show design ${ligand.label}. ${error.message}`);
+      coordinates.push({ ligand, design, name });
+    }
+  }
+  return coordinates;
+}
+
+export async function loadCardLigands(viewer, coordinates, scene, signal) {
+  const displayed = [];
+  const missing = [...scene.missing];
+  for (const { ligand, design, name, sdf } of coordinates) {
+    signal.throwIfAborted();
+    if (!sdf) {
+      missing.push(ligand.label);
+      continue;
+    }
+    try {
       await viewer.loadObject({
         target: { name, OBJECT_TYPE: 'LIGAND', sdf_info: sdf, colour: ligand.colour },
         markAsRightSideLigand: design,

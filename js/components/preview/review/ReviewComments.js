@@ -103,11 +103,11 @@ export const ReviewComments = ({ item }) => {
   const classes = useStyles();
   const {
     draft = '',
+    grade,
     selectedGrade,
-    unconfirmedGrade,
-    saving,
-    saveError,
-    saved,
+    commentPending,
+    commentError,
+    commentSaved,
     setDraft,
     saveComment,
     switchingSnapshot
@@ -117,20 +117,6 @@ export const ReviewComments = ({ item }) => {
   const scope = `${target}:${snapshotId}:${item.observation.id}`;
   const [historyScope, setHistoryScope] = useState(null);
   const authenticated = canGradeReview();
-  const feedback =
-    saving === 'grade'
-      ? 'Saving grade…'
-      : saving
-      ? 'Saving…'
-      : saveError
-      ? 'Not saved'
-      : draft
-      ? 'Unsaved'
-      : saved === 'grade'
-      ? 'Grade saved'
-      : saved
-      ? 'Saved'
-      : '';
   return (
     <div>
       <div className={classes.row}>
@@ -161,22 +147,27 @@ export const ReviewComments = ({ item }) => {
             size="small"
             variant="outlined"
             className={classes.save}
-            disabled={
-              !authenticated || !selectedGrade || !!unconfirmedGrade || !draft.trim() || !!saving || switchingSnapshot
-            }
+            disabled={!authenticated || !selectedGrade || !draft.trim() || commentPending || switchingSnapshot}
             onClick={saveComment}
           >
             Save comment
           </Button>
-          <span role="status" className={classes.feedback} title={saveError || undefined}>
-            {feedback}
+          <span role="status" className={classes.feedback} title={commentError || undefined}>
+            {commentPending
+              ? 'Saving…'
+              : commentError
+              ? 'Not saved'
+              : draft || grade
+              ? 'Unsaved'
+              : commentSaved
+              ? 'Saved'
+              : ''}
           </span>
         </div>
       </div>
-      {saveError && (
+      {commentError && (
         <Typography role="alert" className={classes.error}>
-          {saveError}
-          {unconfirmedGrade && ' Click a grade to retry.'}
+          {commentError}
         </Typography>
       )}
       {historyScope === scope && <ReviewHistory key={scope} item={item} close={() => setHistoryScope(null)} />}

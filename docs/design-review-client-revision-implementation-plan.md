@@ -7,7 +7,7 @@ The [3D card plan](design-review-3d-card-plan.md) extends this work with simulta
 Date: 2026-11-25
 
 Stages 1–4 were implemented on 2026-11-25. Stages 1–2 and 4 include local Chrome checks and stage 3 includes local
-Edge checks. Stage 1 also includes live backend and RDKit WASM checks. Stage 5 saves a personal review on a traffic-light click and a second review when the user saves a written comment (D21). Stage 6 calculates Review diagrams with the NGL worker and RDKit. Stage 7 adds the target-wide Export preview. Stage 8 restores Review settings across snapshots and supplies defaults for older snapshots. Stage 9 records the full suite, native integration and performance runs. User
+Edge checks. Stage 1 also includes live backend and RDKit WASM checks. Stage 5 stages a personal grade and saves it together with a written comment (D22). Stage 6 calculates Review diagrams with the NGL worker and RDKit. Stage 7 adds the target-wide Export preview. Stage 8 restores Review settings across snapshots and supplies defaults for older snapshots. Stage 9 records the full suite, native integration and performance runs. User
 acceptance remains pending. Each stage below records its automated checks, browser observations and remaining checks.
 
 Stage-2 sizing follow-up: compact card spacing and a one-row default pane are implemented; manual sizes remain
@@ -66,6 +66,7 @@ D1–D18 were supplied or explicitly confirmed by the user on 2026-11-25. Later 
 | D19 | On 2026-11-26 the user requested a slider beside Ascending to shrink every Design Review card together with its content and controls. The existing card size is the maximum. | Scale the entire card grid within the pane. Use the existing 360 × 540 px card at 100%. |
 | D20 | Select score should offer only float fields from the imported SDF. | The header and individual card selectors use the field's imported data type. This supersedes the stage-3 text/link display fallback. |
 | D21 | Clicking a personal grade immediately saves a review with the literal comment `None`. Save comment creates another review with that grade and the written text. | Supersedes the staged grade selection in D17. Each action creates a separate personal history record. |
+| D22 | Restore D17. Selecting a traffic light stages the grade locally. **Save comment** submits one personal review containing the grade and a nonblank comment. | Supersedes D21 for new submissions. Previously saved reviews remain available in History. |
 
 Stage 4 implements D3 through a dedicated Design Review adapter method. The preservation warning in `AGENTS.md`
 now describes physical group centering in Review and equal-per-ligand centering for navigator and transfer actions.
@@ -100,8 +101,8 @@ feedback shows a problem; record any resulting decision here before changing the
   Review and target/snapshot switches retain drafts in the current page session, without showing another target's text.
   Keep drafts out of saved snapshots/browser storage, label unsaved text clearly, and do not silently submit it. A full
   browser reload clears unsaved drafts; confirmed comments are loaded from the backend.
-- Choosing a card light saves the personal grade with the comment `None` (D21). Save comment appends the selected
-  personal grade and written comment as another peer review. The separate shared-grade indicator and filters use main status.
+- Choosing a card light stages a personal grade (D22). **Save comment** submits the grade and written comment
+  together. The separate shared-grade indicator and filters use main status.
 - The 2D/Interactions switch affects the card content only. Keep score, grade, comment draft, and group visibility
   intact when switching. Starting Interactions selects the design; its previous/next controls traverse that
   design and its deduplicated inspirations, with clear IDs and disabled end arrows. Unavailable diagrams are not empty
@@ -1129,6 +1130,14 @@ After an export, the card can recover the user's grade-only entry from History, 
 - **Production build and static assets PASS.** `corepack yarn build` compiled the frontend and validated the Django bundle stats, with the two existing Webpack size warnings. `corepack yarn verify:moorhen-assets` verified 262 files (76,158,196 bytes).
 - **Agent browser NOT RUN.** Card interaction was exercised in React DOM tests and the backend was checked separately using the temporary design.
 - **User acceptance PENDING.** In a test target, click red with an empty comment box. Open History and check for a BAD review with `None`. Enter text, click **Save comment**, and check for a second BAD review containing that text.
+
+### Stage 5 follow-up. Restore explicit submission, 2026-12-08
+
+The user requested the original grade-and-comment workflow. Selecting or changing a light updates the card draft and its **Unsaved** indicator. **Save comment** requires a personal grade and text after trimming whitespace. It sends a single personal review and retains the draft if the save fails. Cards can still read older personal reviews saved with `None`, including ones later promoted by export. [Grade controller](../js/components/preview/review/reviewMainStatus.js) · [Comment controls](../js/components/preview/review/ReviewComments.js)
+
+- **React and API tests PASS.** The reviewMainStatus, RhsReviewPanel and ReviewExportAction suites passed all 36 tests. They cover changing lights, whitespace, closing and reopening a card before saving, the exact grade-and-comment POST, duplicate clicks, retry and historical reviews.
+- **Build and static checks PASS.** The isolated production build and Django bundle stats validator passed with the two usual bundle-size warnings. Targeted ESLint and `git diff --check` passed. The Moorhen asset verifier checked 262 files.
+- **Live backend NOT RUN.** Network assertions used a mocked API. User acceptance is pending. To check a deployed test target, select one light, switch to another, and check History. Add a comment and press **Save comment**. History should gain one entry containing the final grade and the written text.
 
 ### Stage 6. Implement frontend interaction diagrams with the NGL detector
 

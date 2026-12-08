@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { createRhsReviewItems } from '../molecule/utils/rhsObservations';
 import { createReviewDataSelector } from './reviewDataModel';
@@ -12,6 +12,11 @@ export const useReviewDataModel = (data, enabled = true) => {
   const selector = useMemo(createReviewDataSelector, []);
   const [response, setResponse] = useState(null);
   const [retry, setRetry] = useState(0);
+  const viewport = useRef({ ids: [], listener: null });
+  const prioritizeScores = useCallback(ids => {
+    viewport.current.ids = ids;
+    viewport.current.listener?.(ids);
+  }, []);
   const reloadScores = useCallback(() => setRetry(value => value + 1), []);
   // Only request identity matters here. Fresh projection objects, filters and viewer acknowledgements do not refetch.
   const requestKey = useMemo(
@@ -25,17 +30,38 @@ export const useReviewDataModel = (data, enabled = true) => {
   useEffect(() => {
     const [target, observations] = JSON.parse(requestKey);
     if (!enabled || target === null || target === undefined || !observations.length) return undefined;
+    const currentViewport = viewport.current;
     let active = true;
-    loadReviewScoreData({ targetId: target, observations, active: () => active }).then(
+    let partial = EMPTY_DATA;
+    const publish = (value, status, error = null) => {
+      if (active) setResponse({ key: requestKey, retry, data: value, status, error });
+    };
+    loadReviewScoreData({
+      targetId: target,
+      observations,
+      active: () => active,
+      subscribeVisible: listener => {
+        currentViewport.listener = listener;
+        listener(currentViewport.ids);
+        return () => {
+          if (currentViewport.listener === listener) currentViewport.listener = null;
+        };
+      },
+      onPartial: value => {
+        partial = value;
+        publish(value, 'loading');
+      }
+    }).then(
       value => {
-        if (active) setResponse({ key: requestKey, retry, data: value, error: null });
+        publish(value, 'ready');
       },
       error => {
-        if (active) setResponse({ key: requestKey, retry, data: EMPTY_DATA, error: error.message || String(error) });
+        publish(partial, 'error', error.message || String(error));
       }
     );
     return () => {
       active = false;
+      currentViewport.listener = null;
     };
   }, [requestKey, retry, enabled]);
   const current = response?.key === requestKey && response.retry === retry ? response : null;
@@ -43,11 +69,13 @@ export const useReviewDataModel = (data, enabled = true) => {
   return useMemo(
     () => ({
       ...model,
-      scoreDataStatus: !data.observations.length ? 'ready' : current ? (current.error ? 'error' : 'ready') : 'loading',
+      scoreDataStatus: !data.observations.length ? 'ready' : current?.status || 'loading',
+      readyScoreIds: current?.data.readyIds,
       scoreDataError: current?.error || null,
+      prioritizeScores,
       reloadScores
     }),
-    [model, data.observations.length, current, reloadScores]
+    [model, data.observations.length, current, reloadScores, prioritizeScores]
   );
 };
 

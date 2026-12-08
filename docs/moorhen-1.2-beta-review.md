@@ -638,3 +638,29 @@ The analysis queue and result cache distinguish design calculations from experim
 **Manual check for user acceptance.** Open P335 in Design Review and switch from the design to its first
 inspiration. Check the two receptor filenames in the Network panel. For P337 in this upload, confirm the
 card explains that it cannot identify the reference.
+
+### Main 3D viewer reference files for RHS Protein and Complex (2026-12-08)
+
+The shared object builders resolve a design's `virtual_ref_observation` against the loaded target
+observations. Protein reads the reference's aligned `apo_file` so crystal waters are available for
+inspection. Complex reads its `apo_desolv_file` and pairs it with the design's ligand. For uploads
+without a reference ID, both controls keep the legacy order `apo_file`, `pdb_info`, then
+`virtual_pdb_info`. An explicit reference with a missing observation or required file fails before
+the viewer queues a render.
+
+- **PASS, automated.** `corepack yarn test:ci --silent` passed all 1,028 tests in 140 suites. New cases
+  exercise both file choices, the legacy fallback order, design ligand identity, and missing reference files.
+- **PASS, live Preview.** On `mocassin-2026-12-08-A`, both controls for P369 (v23b, observation 437)
+  loaded the aligned files for `3vws-b` (observation 314) over HTTP 200. The Protein file contained
+  nine water residues. The Complex file contained zero. The ligand supplied to Complex matched P369's
+  downloaded MOL file exactly. Both structures rendered and could be removed independently.
+- **PASS, viewer controls.** Toggled the LHS hit protein, rotated the camera, and closed and reopened
+  the Hits panel with P369's complex visible. The viewer retained the complex across both layout changes.
+- **PASS, production build.** Built in an isolated copy to keep the live development bundle available.
+  The Django webpack-stats check and all 262 Moorhen asset checks passed. Webpack reported its two size
+  warnings. Targeted ESLint reported four pre-existing unused-variable warnings and zero errors.
+- **NOT RUN, live snapshot round trip or switch.** The local API exposed zero saved snapshots for this check.
+
+**Manual check for user acceptance.** Search the Design Navigator for `v23b`. Toggle P and C and inspect
+the Network requests for the `3vws_A_1004` files ending in `_delig.pdb` and `_delig-desolv.pdb`,
+respectively. Toggle C off and confirm P stays visible.

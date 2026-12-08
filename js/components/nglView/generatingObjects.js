@@ -1,7 +1,7 @@
 import { DENSITY_MAPS, MOL_REPRESENTATION, OBJECT_TYPE, SELECTION_TYPE } from './constants';
 import { copyRepresentationSettings } from '../../viewer/representationState';
 import * as listTypes from '../../constants/listTypes';
-import { getLigandData } from '../preview/tags/redux/dispatchActions';
+import { getLigandData, getMoleculeForId } from '../preview/tags/redux/dispatchActions';
 
 export const generateProteinObject = data => {
   // Now deal with this target
@@ -78,6 +78,13 @@ export const normalizeUrlForCurrentProtocol = url => {
 const getStructureUrl = data =>
   normalizeUrlForCurrentProtocol(data?.apo_file || data?.pdb_info || data?.virtual_pdb_info);
 
+const getReferenceStructureUrl = (data, field, dispatch) => {
+  if (data.virtual_ref_observation == null) return getStructureUrl(data);
+  const reference = dispatch(getMoleculeForId(Number(data.virtual_ref_observation)));
+  const url = reference?.[field];
+  return url && !/(^|\/)(?:None|null)$/.test(url) ? normalizeUrlForCurrentProtocol(url) : null;
+};
+
 const getArtefactStructureUrl = data =>
   normalizeUrlForCurrentProtocol(data?.artefacts_file || data?.pdb_info || data?.virtual_pdb_info);
 
@@ -85,7 +92,7 @@ export const getMoleculeObjectName = data => data.code || data.name || data.virt
 
 // Hit Protein
 export const generateHitProteinObject = (data, colourToggle, base_url, datasetID) => async dispatch => {
-  const prot_url = getStructureUrl(data);
+  const prot_url = getReferenceStructureUrl(data, 'apo_file', dispatch);
 
   return {
     name: `${getMoleculeObjectName(data)}_${OBJECT_TYPE.HIT_PROTEIN}${datasetID ? '_' + datasetID : ''}`,
@@ -100,7 +107,7 @@ export const generateHitProteinObject = (data, colourToggle, base_url, datasetID
 
 // Complex
 export const generateComplexObject = (data, colourToggle, base_url, datasetID) => async dispatch => {
-  const prot_url = getStructureUrl(data);
+  const prot_url = getReferenceStructureUrl(data, 'apo_desolv_file', dispatch);
 
   return {
     name: `${getMoleculeObjectName(data)}_${OBJECT_TYPE.COMPLEX}${datasetID ? '_' + datasetID : ''}`,

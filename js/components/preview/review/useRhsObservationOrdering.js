@@ -14,6 +14,8 @@ export const useRhsObservationOrdering = () => {
   const review = useReview();
   const scores = useReviewScores();
   const definitions = scores?.scoreDefinitions || EMPTY;
+  const complete = scores?.scoreDataStatus === 'ready';
+  const sortableDefinitions = complete ? definitions : EMPTY;
   const byId = scores?.byId;
   const molecularWeights = scores?.molecularWeights;
   const dispatch = useDispatch();
@@ -31,13 +33,17 @@ export const useRhsObservationOrdering = () => {
       ...REVIEW_BASE_SORT_OPTIONS,
       ...reviewMetricOptions(definitions)
         .filter(definition => definition.type === 'number')
-        .map(definition => ({ value: REVIEW_SCORE_SORT_PREFIX + definition.id, title: definition.title }))
+        .map(definition => ({
+          value: REVIEW_SCORE_SORT_PREFIX + definition.id,
+          title: definition.title,
+          disabled: !complete
+        }))
     ];
     if (!result.some(option => option.value === base.sortOption))
       result.push({ value: base.sortOption, title: 'Unavailable score', disabled: true });
     if (columnSorting) result.push({ value: 'TABLE_COLUMNS', title: 'Table columns', disabled: true });
     return result;
-  }, [definitions, base.sortOption, columnSorting]);
+  }, [definitions, base.sortOption, columnSorting, complete]);
   const onChange = useCallback(
     changes => {
       if (changes.sortOption === 'TABLE_COLUMNS') return;
@@ -51,8 +57,9 @@ export const useRhsObservationOrdering = () => {
     [dispatch, setOrdering]
   );
   const compare = useMemo(
-    () => createReviewComparator(base, tags, categories, { byId, scoreDefinitions: definitions }, molecularWeights),
-    [base, tags, categories, byId, definitions, molecularWeights]
+    () =>
+      createReviewComparator(base, tags, categories, { byId, scoreDefinitions: sortableDefinitions }, molecularWeights),
+    [base, tags, categories, byId, sortableDefinitions, molecularWeights]
   );
   return useMemo(() => (enabled ? { value, onChange, compare, options, columnSorting } : undefined), [
     enabled,
