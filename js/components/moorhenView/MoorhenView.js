@@ -66,12 +66,12 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
   const initializationTelemetryRef = useRef(null);
   const [ccp4ModuleReady, setCcp4ModuleReady] = useState(false);
   const [workerBridgeReady, setWorkerBridgeReady] = useState(false);
-  const [status, setStatus] = useState('Starting Moorhen runtimes...');
+  const [adapterReady, setAdapterReady] = useState(false);
   const [cootRuntimeBits, setCootRuntimeBits] = useState(null);
   const [error, setError] = useState('');
   const viewParamsRef = useRef(viewParams);
   viewParamsRef.current = viewParams;
-  useMoorhenInteractionPreferences(menuSystem, getViewerAdapter, div_id, status === 'Moorhen ready');
+  useMoorhenInteractionPreferences(menuSystem, getViewerAdapter, div_id, adapterReady);
   const readReady = useCallback(() => getMoorhenInitializationState(store), [store]);
   const isMoorhenInitialized = useSyncExternalStore(store.subscribe, readReady, readReady);
   const monomerLibraryPath = `${assetRoot}/monomers`;
@@ -212,7 +212,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
       initializationFinishedRef.current = true;
       clearInitializationTimeout();
       initializationTelemetryRef.current.ready({ phase: 'adapter-registration' });
-      setStatus('Moorhen ready');
+      setAdapterReady(true);
     } catch (initializationError) {
       stopObservingSize();
       if (adapter) {
@@ -252,7 +252,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
   }, [div_id, getViewerAdapter, viewParams]);
 
   useEffect(() => {
-    if (status !== 'Moorhen ready') return undefined;
+    if (!adapterReady) return undefined;
     let active = true;
     const readRuntime = async () => {
       try {
@@ -272,7 +272,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
     return () => {
       active = false;
     };
-  }, [status]);
+  }, [adapterReady]);
 
   return (
     <Provider store={store}>
@@ -280,6 +280,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
         ref={containerRef}
         id={div_id}
         data-viewer-engine="moorhen"
+        data-moorhen-adapter-status={error ? 'error' : adapterReady ? 'ready' : 'initializing'}
         data-coot-runtime-bits={cootRuntimeBits}
         data-initial-view-status={sceneVisible ? 'ready' : 'preparing'}
         sx={{
@@ -347,24 +348,25 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
               32-bit Moorhen is in use. Coot has a 2 GiB memory limit. Large ligand selections may run out of memory.
             </Alert>
           )}
-          <Box
-            role="status"
-            data-moorhen-adapter-status={error ? 'error' : status === 'Moorhen ready' ? 'ready' : 'initializing'}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              px: 1,
-              py: 0.5,
-              color: '#fff',
-              bgcolor: error ? 'rgba(160, 28, 28, 0.92)' : 'rgba(20, 25, 32, 0.88)'
-            }}
-          >
-            {!error && (status !== 'Moorhen ready' || !sceneVisible) && <CircularProgress size={16} color="inherit" />}
-            <Typography variant="caption" sx={{ color: 'inherit' }}>
-              {error || (status === 'Moorhen ready' && !sceneVisible ? 'Preparing view...' : status)}
-            </Typography>
-          </Box>
+          {(error || !adapterReady || !sceneVisible) && (
+            <Box
+              role="status"
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                px: 1,
+                py: 0.5,
+                color: '#fff',
+                bgcolor: error ? 'rgba(160, 28, 28, 0.92)' : 'rgba(20, 25, 32, 0.88)'
+              }}
+            >
+              {!error && <CircularProgress size={16} color="inherit" />}
+              <Typography variant="caption" sx={{ color: 'inherit' }}>
+                {error || (adapterReady ? 'Preparing view...' : 'Starting Moorhen runtimes...')}
+              </Typography>
+            </Box>
+          )}
         </Box>
       </Box>
     </Provider>
