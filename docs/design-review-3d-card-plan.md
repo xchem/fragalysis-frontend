@@ -319,6 +319,19 @@ The card enables a molecule-local correction in the existing adapter. For a chlo
 
 **Recommended manual check.** Open v28a/P377 in 3D, hide both inspirations, and rotate the design to see its C–Cl bond. Show DENV2-RdRp-x0153b again and rotate to inspect its bond in the overlay.
 
+### Follow-up. Restore chlorine bonds in the main Preview, 2026-12-09
+
+The user requested the same correction for all LHS and RHS ligands. The main Preview and the review cards now share the corrected individual MOL/SDF import. Bulk hit selections reuse the same name correction on each converted PDB before Moorhen reads the batch. Each ligand supplies its own bond dictionary. The original MOL/SDF continues to supply coordinates for fitting and contacts. [Moorhen viewer adapter](../js/viewer/MoorhenViewerAdapter.js)
+
+| Verification | Result |
+| --- | --- |
+| Browser, local Django Preview | **PASS.** Loaded the target's actual MOL files through the running main viewer adapter. The rendered mesh connected both halves of the source C–Cl bond for RHS v28a/P377 and LHS DENV2-RdRp-x0153b. A mixed bulk load rendered one chlorine bond in x0153b and both in 6xd0-a. Chlorine-free 5hmx-a produced the same 35 bond segments in individual and bulk loads. Removed all six test objects successfully. |
+| Navigator controls | **PASS.** In a fresh local Preview, searched for 6xd0-a in Hits and v28a in Designs, clicked each row's L button and verified that both ligand objects appeared in the main viewer. |
+| Automated | **PASS.** Seven focused Jest suites passed 131 tests covering the adapter, mixed batches, LHS/RHS display hooks, card rendering, the viewer boundary, pose transfer and snapshot shapes. The isolated production build and Django bundle stats validator passed with the two usual bundle-size warnings. The asset verifier checked 262 files. |
+| Broader checks | **NOT RUN.** The full Jest suite and a live snapshot save/restore were outside this ligand-import change. User acceptance is pending. |
+
+**Recommended manual check.** Display v28a/P377 and DENV2-RdRp-x0153b in the main Preview. Hide one at a time and rotate to inspect each C–Cl bond. Select multiple hits including 6xd0-a and inspect its two chlorine bonds.
+
 ## Open questions and deferred scope
 
 The product decisions needed to plan the feature are resolved. Stage 5 measured five visible 3D cards on one Windows machine. Each extra live viewer added 21 worker scopes on that machine, and five cards plus Preview exceeded 21 GiB of Chrome-attributed memory. Larger grids and other hardware remain unmeasured. User acceptance is pending. Per-map contour editors, additional density types and protein display are outside this revision.
