@@ -27,7 +27,7 @@ const useStyles = makeStyles(theme => ({
 export const ReviewStatusControls = ({ item }) => {
   const classes = useStyles();
   const id = item.observation.id;
-  const { selectedGrade, selectGrade, saving, switchingSnapshot } = useReviewPersonalGrade(id);
+  const { selectedGrade, selectGrade, switchingSnapshot } = useReviewPersonalGrade(id);
   const authenticated = canGradeReview();
   const summaryData = useMemo(() => ({ id: item.id, main_site_observation: id }), [item.id, id]);
   return (
@@ -46,7 +46,7 @@ export const ReviewStatusControls = ({ item }) => {
                   size="small"
                   aria-label={`Select ${shortcut.colour} personal grade for ${item.label}`}
                   aria-pressed={selectedGrade === shortcut.status}
-                  disabled={!authenticated || !!saving || switchingSnapshot}
+                  disabled={!authenticated || switchingSnapshot}
                   onClick={() => selectGrade(shortcut.status)}
                 >
                   <QualityStatusLight status={shortcut.status} size={18} />

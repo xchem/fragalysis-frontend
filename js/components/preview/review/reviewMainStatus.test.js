@@ -112,7 +112,7 @@ const personal = overrides =>
   });
 
 describe('personal grades and comments on Review cards', () => {
-  it('autosaves the grade with None, then appends the written comment as a second review', async () => {
+  it('submits the selected grade and comment together once and leaves both shared summaries on their original grade', async () => {
     expect.hasAssertions();
     const shared = record({ id: 50 });
     const test = setup([peer, shared]);
@@ -121,29 +121,19 @@ describe('personal grades and comments on Review cards', () => {
     expect(light('red')).toHaveAttribute('aria-pressed', 'false');
     expect(light('green')).toHaveAttribute('aria-pressed', 'false');
     expect(saveButton()).toBeDisabled();
-    const gradeResponse = deferred();
-    api.mockReturnValueOnce(gradeResponse.promise);
-    await act(async () => {
-      fireEvent.click(light('red'));
-      fireEvent.click(light('red'));
-    });
-    expect(api).toHaveBeenCalledTimes(1);
-    expect(api).toHaveBeenCalledWith({
-      url: expect.stringMatching(/\/api\/site_observation_quality\/$/),
-      method: 'POST',
-      data: { site_observation: 10, main_status: false, status: 'BAD', comment: 'None' }
-    });
+    fireEvent.click(light('yellow'));
+    expect(saveButton()).toBeDisabled();
+    expect(api).not.toHaveBeenCalled();
+    fireEvent.change(editor(), { target: { value: '   ' } });
+    fireEvent.click(light('red'));
     expect(saveButton()).toBeDisabled();
     fireEvent.change(editor(), { target: { value: '  Inspect the density\nnear sulfur  ' } });
-    expect(saveButton()).toBeDisabled();
-    const gradeEntry = personal({ id: 99, comment: 'None' });
-    await act(async () => gradeResponse.resolve({ data: gradeEntry }));
     fireEvent.blur(editor());
     view.rerender(test.page(false));
     view.rerender(test.page(true));
     expect(editor()).toHaveValue('  Inspect the density\nnear sulfur  ');
     expect(light('red')).toHaveAttribute('aria-pressed', 'true');
-    expect(api).toHaveBeenCalledTimes(1);
+    expect(api).not.toHaveBeenCalled();
     const response = deferred();
     api.mockReturnValueOnce(response.promise);
     await act(async () => {
@@ -151,8 +141,8 @@ describe('personal grades and comments on Review cards', () => {
       fireEvent.click(saveButton());
     });
     expect(saveButton()).toBeDisabled();
-    expect(api).toHaveBeenCalledTimes(2);
-    expect(api).toHaveBeenLastCalledWith({
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api).toHaveBeenCalledWith({
       url: expect.stringMatching(/\/api\/site_observation_quality\/$/),
       method: 'POST',
       data: { site_observation: 10, main_status: false, status: 'BAD', comment: 'Inspect the density\nnear sulfur' }
@@ -170,8 +160,7 @@ describe('personal grades and comments on Review cards', () => {
     ).toBe(screen.getByRole('button', { name: 'Quality status for v1a: GOOD' }));
     expect(screen.getByRole('button', { name: 'Navigator status: GOOD' })).toBeInTheDocument();
     expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([
-      expect.objectContaining(personal({ comment: 'Inspect the density\nnear sulfur' })),
-      gradeEntry,
+      personal({ comment: 'Inspect the density\nnear sulfur' }),
       peer,
       shared
     ]);
@@ -204,27 +193,6 @@ describe('personal grades and comments on Review cards', () => {
     expect(screen.getByRole('button', { name: 'Quality status for v1a: BAD' })).toBeInTheDocument();
   });
 
-  it('uses the last clicked grade for a later comment even after export promotes it', async () => {
-    expect.hasAssertions();
-    const { controller, store } = setup();
-    const green = personal({ id: 1, status: 'GOOD', comment: 'None' });
-    const yellow = personal({ id: 2, status: 'MEDIOCRE', comment: 'None' });
-    api.mockResolvedValueOnce({ data: green }).mockResolvedValueOnce({ data: yellow });
-    expect(await controller.selectGrade(10, 'GOOD')).toBe(true);
-    expect(await controller.selectGrade(10, 'MEDIOCRE')).toBe(true);
-    api.mockResolvedValueOnce({ data: { results: [{ ...yellow, main_status: true }, green], next: null } });
-    await store.dispatch(refreshQualityStatuses());
-    controller.setDraft(10, 'Borderline fit');
-    api.mockResolvedValueOnce({ data: { ...yellow, id: 3, comment: 'Borderline fit' } });
-    expect(await controller.saveComment(10)).toBe(true);
-    const posts = api.mock.calls.map(([request]) => request).filter(request => request.method === 'POST');
-    expect(posts.map(({ data }) => [data.status, data.comment, data.main_status])).toStrictEqual([
-      ['GOOD', 'None', false],
-      ['MEDIOCRE', 'None', false],
-      ['MEDIOCRE', 'Borderline fit', false]
-    ]);
-  });
-
   it('requires a personal grade even when the observation has a shared grade or another reviewer’s grade', async () => {
     expect.hasAssertions();
     const test = setup([record(), peer, personal({ id: 8, auto_assigned: true })]);
@@ -236,21 +204,19 @@ describe('personal grades and comments on Review cards', () => {
 
     expect(await test.controller.saveComment(10)).toBe(false);
     expect(api).not.toHaveBeenCalled();
-    api.mockResolvedValueOnce({ data: personal({ status: 'GOOD', comment: 'None' }) });
-    await act(async () => fireEvent.click(light('green')));
+    fireEvent.click(light('green'));
     expect(saveButton()).toBeEnabled();
   });
 
-  it('requires an explicit choice when a former shared row could be mistaken for a personal grade', async () => {
+  it('requires an explicit choice when a former shared row could be mistaken for a personal grade', () => {
     expect.hasAssertions();
     render(setup([record(), personal({ timestamp: '2026-10-28T10:00:00Z', comment: 'Earlier status' })]).page(true));
     expect(light('red')).toHaveAttribute('aria-pressed', 'false');
     fireEvent.change(editor(), { target: { value: 'New review' } });
     expect(saveButton()).toBeDisabled();
-    api.mockResolvedValueOnce({ data: personal({ comment: 'None' }) });
-    await act(async () => fireEvent.click(light('red')));
+    fireEvent.click(light('red'));
     expect(saveButton()).toBeEnabled();
-    expect(api).toHaveBeenCalledTimes(1);
+    expect(api).not.toHaveBeenCalled();
   });
 
   it('can append a written review on a fresh page after the user’s grade-only review becomes main', async () => {
@@ -304,8 +270,9 @@ describe('personal grades and comments on Review cards', () => {
     personal({ timestamp: null })
   ])('retains grade and text after mismatched acknowledgement %# and permits retry', async response => {
     expect.hasAssertions();
-    const initialGrade = personal({ id: 50, comment: 'None' });
-    const test = setup([initialGrade, peer]);
+    const test = setup([peer]);
+
+    test.controller.selectGrade(10, 'BAD');
 
     test.controller.setDraft(10, 'Inspect the density');
 
@@ -314,58 +281,57 @@ describe('personal grades and comments on Review cards', () => {
     expect(test.controller.getSnapshot()[10]).toMatchObject({
       draft: 'Inspect the density',
       grade: 'BAD',
-      saveError: expect.stringContaining('Check History')
+      commentError: expect.stringContaining('Check History')
     });
     expect(test.actions).toHaveLength(0);
     api.mockResolvedValueOnce({ data: personal() });
     expect(await test.controller.saveComment(10)).toBe(true);
-    expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([personal(), initialGrade, peer]);
+    expect(test.store.getState().apiReducers.quality_statuses).toStrictEqual([personal(), peer]);
   });
 
-  it('keeps the typed comment and allows a failed grade to be retried', async () => {
+  it('shows a rejected request and keeps both inputs editable for retry', async () => {
     expect.hasAssertions();
     const test = setup();
     render(test.page(true));
+    fireEvent.click(light('red'));
     fireEvent.change(editor(), { target: { value: 'Inspect the density' } });
     api.mockRejectedValueOnce({ response: { status: 400 } });
     await act(async () => {
-      fireEvent.click(light('red'));
+      fireEvent.click(saveButton());
     });
     expect(screen.getByRole('alert')).toHaveTextContent('Your grade and comment are kept.');
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toBeEnabled();
     expect(light('red')).toHaveAttribute('aria-pressed', 'true');
     expect(editor()).toHaveValue('Inspect the density');
     expect(test.store.getState().apiReducers.quality_statuses).toHaveLength(0);
-    api.mockResolvedValueOnce({ data: personal({ comment: 'None' }) });
-    await act(async () => fireEvent.click(light('red')));
-    expect(saveButton()).toBeEnabled();
-    expect(editor()).toHaveValue('Inspect the density');
-    expect(api.mock.calls.map(([request]) => request.data.comment)).toStrictEqual(['None', 'None']);
   });
 
   it('deduplicates a pending save while preserving subsequent edits and allowing another observation to save', async () => {
     expect.hasAssertions();
-    const { controller, store } = setup([personal({ id: 99, comment: 'None' })]);
+    const { controller, store } = setup();
     const first = deferred();
-    api
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce({ data: personal({ site_observation: 20, id: 101, comment: 'None' }) });
+    api.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ data: personal({ site_observation: 20, id: 101 }) });
+    controller.selectGrade(10, 'BAD');
     controller.setDraft(10, 'Inspect the density');
     const writing = controller.saveComment(10);
+    controller.selectGrade(10, 'GOOD');
     controller.setDraft(10, 'Next review');
     expect(controller.saveComment(10)).toBe(writing);
-    expect(await controller.selectGrade(20, 'BAD')).toBe(true);
+    controller.selectGrade(20, 'BAD');
+    controller.setDraft(20, 'Inspect the density');
+    expect(await controller.saveComment(20)).toBe(true);
     first.resolve({ data: personal() });
     expect(await writing).toBe(true);
-    expect(controller.getSnapshot()[10]).toMatchObject({ grade: 'BAD', draft: 'Next review', saved: null });
-    expect(store.getState().apiReducers.quality_statuses).toHaveLength(3);
+    expect(controller.getSnapshot()[10]).toMatchObject({ grade: 'GOOD', draft: 'Next review', commentSaved: false });
+    expect(store.getState().apiReducers.quality_statuses).toHaveLength(2);
   });
 
   it('isolates target and observation drafts across switches, including an obsolete response', async () => {
     expect.hasAssertions();
-    const { controller, store } = setup([personal({ id: 99, comment: 'None' })]);
+    const { controller, store } = setup();
     const first = deferred();
     api.mockReturnValueOnce(first.promise);
+    controller.selectGrade(10, 'BAD');
     controller.setDraft(10, 'Inspect the density');
     controller.setDraft(20, 'Other observation');
     const old = controller.saveComment(10);
@@ -374,11 +340,12 @@ describe('personal grades and comments on Review cards', () => {
     expect(controller.getSnapshot()[10]).toStrictEqual({ grade: 'BAD', draft: 'Inspect the density' });
     store.dispatch({ type: 'TEST_TARGET', target: 2 });
     expect(controller.getSnapshot()).toStrictEqual({});
+    controller.selectGrade(10, 'GOOD');
     controller.setDraft(10, 'Other target');
     first.resolve({ data: personal() });
     expect(await old).toBe(false);
     expect(store.getState().apiReducers.quality_statuses).toHaveLength(0);
-    expect(controller.getSnapshot()[10]).toMatchObject({ draft: 'Other target' });
+    expect(controller.getSnapshot()[10]).toMatchObject({ grade: 'GOOD', draft: 'Other target' });
     store.dispatch({ type: 'TEST_TARGET', target: 1 });
     expect(controller.getSnapshot()).toStrictEqual({
       10: { grade: 'BAD', draft: 'Inspect the density' },
@@ -408,13 +375,7 @@ describe('personal grades and comments on Review cards', () => {
     render(test.page(true));
     const poll = deferred();
     api.mockReturnValueOnce(poll.promise).mockResolvedValueOnce({
-      data: {
-        results: [
-          { ...review, main_status: true },
-          { ...shared, main_status: false }
-        ],
-        next: null
-      }
+      data: { results: [{ ...review, main_status: true }, { ...shared, main_status: false }], next: null }
     });
     const pending = test.store.dispatch(refreshQualityStatuses());
     await act(async () => {

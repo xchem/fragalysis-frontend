@@ -92,6 +92,57 @@ describe('review score reads', () => {
     expect(api).toHaveBeenCalledTimes(4);
   });
 
+  it('reprioritizes on scroll and publishes complete visible scores while unrelated reads are pending', async () => {
+    expect.hasAssertions();
+    const work = new Map();
+    let updateViewport;
+    let active = true;
+    const unsubscribe = jest.fn();
+    const partial = jest.fn();
+    api.mockReset().mockImplementation(({ url }) => {
+      const request = deferred();
+      work.set(url, request);
+      return request.promise;
+    });
+    const pending = loadReviewScoreData({
+      targetId: 1,
+      observations: Array.from({ length: 10 }, (_, id) => ({ id, cmpd: 100 + id })),
+      active: () => active,
+      subscribeVisible: fn => {
+        updateViewport = fn;
+        fn(['9']);
+        return unsubscribe;
+      },
+      onPartial: partial
+    });
+    const resolve = async (query, rows) => {
+      work.get('/api/' + query).resolve(response(rows));
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    await resolve('assay_data_property/?target=1', [{ id: 2 }]);
+    await resolve('activity_data/?site_observation=9', [{ id: 90 }]);
+    expect(partial).not.toHaveBeenCalled();
+    updateViewport(['8']);
+    await resolve('activity_data/?compound=109', []);
+    await resolve('activity_data/?site_observation=8', [{ id: 80 }]);
+    await resolve('activity_data/?compound=108', [{ id: 81 }]);
+    await new Promise(done => setTimeout(done, 100));
+    expect(partial).toHaveBeenLastCalledWith({
+      definitions: [{ id: 2 }],
+      records: [{ id: 80 }, { id: 81 }],
+      readyIds: new Set(['8'])
+    });
+    updateViewport(['9']);
+    await new Promise(done => setTimeout(done, 100));
+    expect(partial.mock.calls.at(-1)[0].readyIds).toEqual(new Set(['8', '9']));
+    expect(api.mock.calls.filter(([{ url }]) => url.endsWith('compound=109'))).toHaveLength(1);
+    active = false;
+    work.forEach(request => request.resolve(response([])));
+    await pending;
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('reports failures and stops the remaining queue without falsely acknowledging empty scores', async () => {
     expect.hasAssertions();
     api.mockReset();

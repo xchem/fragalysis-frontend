@@ -34,7 +34,15 @@ const MISSING_SCORE = {
 export const getReviewScore = (item, metricId) => item.scores[metricId] || MISSING_SCORE;
 
 export const getReviewMetricId = ({ source, property, dataType, unit }) =>
-  JSON.stringify([source.kind, source.id, String(property), dataType, unit || null]);
+  source
+    ? JSON.stringify([source.kind, source.id, String(property), dataType, unit || null])
+    : JSON.stringify(['result-property', String(property)]);
+
+// Old snapshots identify even backend properties by upload. Resolve those selections using the loaded records.
+export const resolveReviewMetricId = (definitions, saved) => {
+  if (!saved || definitions.some(metric => metric.id === saved)) return saved;
+  return definitions.find(metric => metric.previousIds?.has(saved))?.id ?? saved;
+};
 
 const recordValue = (record, dataType) => {
   const raw = record.raw_value ?? record.value ?? null;
@@ -113,21 +121,25 @@ export const buildReviewDataModel = ({
     const details = summary(item.observation, item.label, item.pose);
     const values = new Map();
     const addValue = (record, source, property, name, dataType, unit, description) => {
-      const id = getReviewMetricId({ source, property, dataType, unit });
+      const sourceId = getReviewMetricId({ source, property, dataType, unit });
+      const shared = present(record.result_property);
+      const id = shared ? getReviewMetricId({ property }) : sourceId;
       if (!definitions.has(id))
         definitions.set(id, {
           id,
           property: String(property),
           name,
-          label: `${name} (${source.label})${unit ? ` [${unit}]` : ''}`,
-          source,
+          label: `${name}${shared ? '' : ` (${source.label})`}${unit ? ` [${unit}]` : ''}`,
+          source: shared ? null : source,
+          previousIds: shared ? new Set() : undefined,
           dataType,
           type: scoreType(dataType),
           unit: unit || null,
           description: description || ''
         });
+      if (shared) definitions.get(id).previousIds.add(sourceId);
       if (!values.has(id)) values.set(id, []);
-      values.get(id).push({ ...recordValue(record, dataType), resultId: key(record.id) });
+      values.get(id).push({ ...recordValue(record, dataType), resultId: key(record.id), source });
     };
     const rows = [...(rowsByObservation.get(item.id) || EMPTY), ...(rowsByCompound.get(details.compoundId) || EMPTY)];
     rows.forEach(record => {

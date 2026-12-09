@@ -3,12 +3,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Typography } from '../../../ui';
 import { makeStyles } from '../../../ui/styles';
 import { reviewScoreDisplayOptions } from './reviewOrdering';
-import { getReviewScore } from './reviewDataModel';
+import { getReviewScore, resolveReviewMetricId } from './reviewDataModel';
 import { setReviewCardScore } from './reviewScoreSettings';
 import RichTooltip from '../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 
-export const getHeaderReviewMetric = (options, saved) => saved || options[0]?.id || '';
+export const getHeaderReviewMetric = (options, saved) => resolveReviewMetricId(options, saved) || options[0]?.id || '';
 export const formatReviewScore = score =>
   score.available ? String(score.numericModifier != null ? score.rawValue ?? score.value : score.value) : 'Unavailable';
 const useStyles = makeStyles({
@@ -24,16 +24,19 @@ const useStyles = makeStyles({
   value: { minWidth: 0, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 });
 
-export const ReviewScoreRow = ({ item, definitions }) => {
+export const ReviewScoreRow = ({ item, definitions, status }) => {
   const classes = useStyles();
   const dispatch = useDispatch();
   const header = useSelector(state => state.selectionReducers.review?.scoreDisplay?.headerMetric);
-  const override = useSelector(state => state.selectionReducers.review?.scoreDisplay?.overrides?.[item.id]);
+  const savedOverride = useSelector(state => state.selectionReducers.review?.scoreDisplay?.overrides?.[item.id]);
   const options = useMemo(() => reviewScoreDisplayOptions(definitions), [definitions]);
+  const override = resolveReviewMetricId(options, savedOverride);
   const selected = override || getHeaderReviewMetric(options, header);
   const metric = options.find(option => option.id === selected);
   const score = metric ? getReviewScore(item, selected) : { available: false, reason: 'metric-unavailable' };
-  const text = selected ? formatReviewScore(score) : 'No scores available';
+  let text = selected ? formatReviewScore(score) : 'No scores available';
+  if (status === 'loading') text = 'Loading scores…';
+  if (status === 'error') text = 'Scores could not be loaded';
   return (
     <TooltipPathProvider absolute path="fragalysis.preview.review">
       <div className={classes.root}>

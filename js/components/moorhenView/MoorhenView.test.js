@@ -35,11 +35,17 @@ jest.mock('../../viewer/MoorhenViewerAdapter', () => ({
     destroy: jest.fn(async () => {})
   }))
 }));
+const mockNativeInstance = { startInstance: jest.fn(() => Promise.resolve()) };
+const mockCootCommand = jest.fn();
+let mockCootInitialized = true;
 jest.mock('moorhen/react-lib', () => {
   const { legacy_createStore } = require('redux');
-  const state = { generalStates: { cootInitialized: true, userPreferencesMounted: true } };
   return {
-    createMoorhenStore: () => legacy_createStore(() => state),
+    useMoorhenInstance: () => mockNativeInstance,
+    createMoorhenStore: () => {
+      const state = { generalStates: { cootInitialized: mockCootInitialized, userPreferencesMounted: true } };
+      return legacy_createStore(() => state);
+    },
     MoorhenMenuSystem: class {
       subscribe = callback => { this.changed = callback; return () => { this.changed = null; }; };
       snapshot = () => this.items;
@@ -51,18 +57,65 @@ jest.mock('moorhen/react-lib', () => {
       return <>{children}{items?.[0]?.jsx()}</>;
     },
     // The beta positions the WebGL figure and overlay canvases inside the host.
-    MoorhenContainer: () => (
-      <figure style={{ margin: '0px', position: 'absolute' }}>
-        <canvas data-testid="webgl-canvas" />
-        <canvas style={{ position: 'absolute' }} data-testid="overlay-canvas" />
-      </figure>
-    )
+    MoorhenContainer: ({ commandCentre }) => {
+      require('react').useEffect(() => {
+        commandCentre.current = { cootCommand: mockCootCommand };
+        mockNativeInstance.startInstance();
+      }, [commandCentre]);
+      return (
+        <figure style={{ margin: '0px', position: 'absolute' }}>
+          <canvas data-testid="webgl-canvas" />
+          <canvas style={{ position: 'absolute' }} data-testid="overlay-canvas" />
+        </figure>
+      );
+    }
   };
 });
 
 describe('embedded Moorhen viewport', () => {
+  it.each([true, false])('delivers the native startup rejection only while mounted (%s)', async mounted => {
+    expect.hasAssertions();
+    const previousIsolation = Object.getOwnPropertyDescriptor(window, 'crossOriginIsolated');
+    Object.defineProperty(window, 'crossOriginIsolated', { configurable: true, value: true });
+    const startup = Promise.withResolvers();
+    mockCootInitialized = false;
+    const original = mockNativeInstance.startInstance.mockClear().mockReturnValueOnce(startup.promise);
+    const onFailure = jest.fn();
+    initializeMoorhenCcp4Module.mockResolvedValue({});
+    const appStore = legacy_createStore(() => ({ nglReducers: { viewParams: {} } }));
+    let view;
+    try {
+      view = render(
+        <Provider store={appStore}>
+          <NglContext.Provider value={{ getViewerAdapter: () => undefined }}>
+            <MoorhenView div_id="major_view" onInitializationFailure={onFailure} />
+          </NglContext.Provider>
+        </Provider>
+      );
+      await act(async () => {});
+      expect(original).toHaveBeenCalledWith();
+      if (!mounted) view.unmount();
+      const failure = new Error('CootInitialize failed');
+      await act(async () => startup.reject(failure));
+      if (mounted) {
+        expect(onFailure).toHaveBeenCalledWith(failure, 'native-startup');
+        expect(view.getByRole('status')).toHaveTextContent(failure.message);
+      } else {
+        expect(onFailure).not.toHaveBeenCalled();
+      }
+    } finally {
+      view?.unmount();
+      expect(mockNativeInstance.startInstance).toBe(original);
+      mockCootInitialized = true;
+      if (previousIsolation) Object.defineProperty(window, 'crossOriginIsolated', previousIsolation);
+      else delete window.crossOriginIsolated;
+    }
+  });
+
   it('observes the mounted panel across Designs toggles and portal moves, then cancels pending resize work on teardown', async () => {
     expect.hasAssertions();
+    const architecture = Promise.withResolvers();
+    mockCootCommand.mockClear().mockReturnValueOnce(architecture.promise);
     const previousObserver = global.ResizeObserver;
     const previousIsolation = Object.getOwnPropertyDescriptor(window, 'crossOriginIsolated');
     Object.defineProperty(window, 'crossOriginIsolated', { configurable: true, value: true });
@@ -142,6 +195,15 @@ describe('embedded Moorhen viewport', () => {
       expect(observers).toHaveLength(2);
       const observer = observers[1];
       const panel = document.getElementById('major_view');
+      expect(mockCootCommand).toHaveBeenCalledWith(
+        { command: 'is64bit', commandArgs: [], returnType: 'boolean' },
+        false
+      );
+      expect(panel).not.toHaveAttribute('data-coot-runtime-bits');
+      expect(view.queryByText(/32-bit Moorhen/)).toBeNull();
+      await act(async () => architecture.resolve({ data: { result: { status: 'Completed', result: false } } }));
+      expect(panel).toHaveAttribute('data-coot-runtime-bits', '32');
+      expect(view.getByText(/32-bit Moorhen/)).toHaveTextContent('2 GiB');
       expect(getComputedStyle(panel).isolation).toBe('isolate');
       const canvas = view.getByTestId('webgl-canvas');
       const adapter = MoorhenViewerAdapter.mock.results[0].value;
@@ -197,6 +259,8 @@ describe('embedded Moorhen viewport', () => {
         expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('1');
       }
       expect(adapter.resize).toHaveBeenCalledTimes(7);
+      expect(mockCootCommand).toHaveBeenCalledTimes(1);
+      expect(view.getByText(/32-bit Moorhen/)).toBeVisible();
       expect(MoorhenViewerAdapter).toHaveBeenCalledTimes(1);
       expect(adapter.destroy).not.toHaveBeenCalled();
       expect(interactionsSwitch).toBeChecked();
@@ -243,6 +307,43 @@ describe('embedded Moorhen viewport', () => {
       view?.unmount();
       requestFrame.mockRestore();
       cancelFrame.mockRestore();
+      global.ResizeObserver = previousObserver;
+      if (previousIsolation) Object.defineProperty(window, 'crossOriginIsolated', previousIsolation);
+      else delete window.crossOriginIsolated;
+    }
+  });
+
+  it.each([
+    ['64-bit', 'Completed', true, '64'],
+    ['unsuccessful', 'Exception', false, null],
+    ['missing', 'Completed', undefined, null]
+  ])('keeps the viewer ready without a 32-bit warning for a %s reply', async (_, status, result, expectedBits) => {
+    const previousIsolation = Object.getOwnPropertyDescriptor(window, 'crossOriginIsolated');
+    const previousObserver = global.ResizeObserver;
+    Object.defineProperty(window, 'crossOriginIsolated', { configurable: true, value: true });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    initializeMoorhenCcp4Module.mockResolvedValue({});
+    mockCootCommand.mockResolvedValueOnce({ data: { result: { status, result } } });
+    const appStore = legacy_createStore(() => ({ nglReducers: { viewParams: {} } }));
+    const context = { getViewerAdapter: jest.fn(), registerNglView: jest.fn(), unregisterNglView: jest.fn() };
+    let view;
+    try {
+      view = render(
+        <Provider store={appStore}>
+          <NglContext.Provider value={context}>
+            <MoorhenView div_id="major_view" />
+          </NglContext.Provider>
+        </Provider>
+      );
+      await act(async () => {});
+      expect(view.getByRole('status')).toHaveTextContent('Moorhen ready');
+      expect(document.getElementById('major_view').getAttribute('data-coot-runtime-bits')).toBe(expectedBits);
+      expect(view.queryByText(/32-bit Moorhen/)).toBeNull();
+    } finally {
+      view?.unmount();
       global.ResizeObserver = previousObserver;
       if (previousIsolation) Object.defineProperty(window, 'crossOriginIsolated', previousIsolation);
       else delete window.crossOriginIsolated;

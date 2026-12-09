@@ -6,10 +6,10 @@ import { ReviewGrid } from './ReviewGrid';
 import { ReviewContext } from './ReviewContext';
 
 const items = Array.from({ length: 10000 }, (_value, id) => ({ id, label: `v${id}` }));
-const themedGrid = (data, renderImage, reportViewport, scale) => (
+const themedGrid = (data, renderImage, reportViewport, scale, onVisibleIds) => (
   <ThemeProvider theme={getTheme()}>
     <ReviewContext.Provider value={{ reportViewport }}>
-      <ReviewGrid items={data} renderImage={renderImage} scale={scale} />
+      <ReviewGrid items={data} renderImage={renderImage} scale={scale} onVisibleIds={onVisibleIds} />
     </ReviewContext.Provider>
   </ThemeProvider>
 );
@@ -55,16 +55,19 @@ describe('responsive virtual review grid', () => {
     withViewport(() => {
       const renderImage = jest.fn(item => <span>Image {item.label}</span>);
       const reportViewport = jest.fn();
-      render(themedGrid(items, renderImage, reportViewport));
+      const onVisibleIds = jest.fn();
+      const view = render(themedGrid(items, renderImage, reportViewport, 1, onVisibleIds));
       const viewport = screen.getByRole('region', { name: 'Review thumbnails' });
       expect(labels()).toStrictEqual(['v0', 'v1', 'v2', 'v3']);
       expect(renderImage).toHaveBeenCalledTimes(4);
+      expect(onVisibleIds).toHaveBeenLastCalledWith([0]);
       expect(reportViewport).toHaveBeenLastCalledWith(448, 540);
       expect(screen.queryByText('Image v100')).not.toBeInTheDocument();
       fireEvent.scroll(viewport, { target: { scrollTop: 26000 } });
       expect(screen.queryByText('Image v0')).not.toBeInTheDocument();
       expect(screen.getByRole('listitem', { name: 'v47', exact: true })).toHaveAttribute('aria-posinset', '48');
       // Rows 46 and 47 are partially visible.
+      expect(onVisibleIds).toHaveBeenLastCalledWith([46, 47]);
       expect(labels()).toStrictEqual(['v43', 'v44', 'v45', 'v46', 'v47', 'v48', 'v49', 'v50']);
       expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('aria-setsize', '10000');
       const totalHeight = Number.parseFloat(screen.getByRole('list').style.height);
@@ -73,6 +76,8 @@ describe('responsive virtual review grid', () => {
       fireEvent.scroll(viewport, { target: { scrollTop: 0 } });
       expect(labels()[0]).toBe('v0');
       expect(screen.queryByRole('button', { name: 'Show more observations' })).not.toBeInTheDocument();
+      view.unmount();
+      expect(onVisibleIds).toHaveBeenLastCalledWith([]);
     });
   });
 

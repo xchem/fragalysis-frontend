@@ -71,10 +71,17 @@ export const RhsReviewPanel = () => {
   );
   const result = useRhsObservationResult();
   const model = useRhsReviewData(result);
-  const { items, scoreDefinitions } = model;
-  const renderDetails = useCallback(item => <ReviewCardDetails item={item} scoreDefinitions={scoreDefinitions} />, [
-    scoreDefinitions
-  ]);
+  const { items, scoreDefinitions, scoreDataStatus, readyScoreIds } = model;
+  const renderDetails = useCallback(
+    item => (
+      <ReviewCardDetails
+        item={item}
+        scoreDefinitions={scoreDefinitions}
+        scoreStatus={readyScoreIds?.has(item.id) ? 'ready' : scoreDataStatus}
+      />
+    ),
+    [scoreDefinitions, scoreDataStatus, readyScoreIds]
+  );
   return (
     <>
       <TooltipPathProvider absolute path="fragalysis.preview.review">
@@ -108,6 +115,7 @@ export const RhsReviewPanel = () => {
           Card={RhsReviewCard}
           scale={cardSizePercent / 100}
           items={items}
+          onVisibleIds={model.prioritizeScores}
           renderHeading={renderHeading}
           renderImage={renderImage}
           renderActions={renderActions}

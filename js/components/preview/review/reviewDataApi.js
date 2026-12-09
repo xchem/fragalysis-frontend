@@ -17,44 +17,114 @@ const paginated = async (url, active) => {
   return results;
 };
 
-const uniqueIds = values => [...new Set(values.filter(value => value !== null && value !== undefined).map(String))];
+const collectRecords = pages => {
+  const records = new Map();
+  for (const page of pages) {
+    for (const record of page) {
+      const key = record.id === undefined ? JSON.stringify(record) : String(record.id);
+      records.set(key, record);
+    }
+  }
+  return [...records.values()];
+};
 
 // The current activity API supports observation/compound filters, but its old upload-target filter excludes
 // computed-set results. Keep this reader separate from the preserved LHS activity-loading path.
-export const loadReviewScoreData = async ({ targetId, observations, active = () => true }) => {
-  const requests = [
-    `${base_url}/api/assay_data_property/?target=${encodeURIComponent(targetId)}`,
-    ...uniqueIds(observations.map(item => item.id)).map(
-      id => `${base_url}/api/activity_data/?site_observation=${encodeURIComponent(id)}`
-    ),
-    ...uniqueIds(observations.map(item => item.cmpd)).map(
-      id => `${base_url}/api/activity_data/?compound=${encodeURIComponent(id)}`
-    )
-  ];
-  const pages = [];
-  let index = 0;
+export const loadReviewScoreData = async ({
+  targetId,
+  observations,
+  active = () => true,
+  subscribeVisible,
+  onPartial
+}) => {
+  const definitions = `${base_url}/api/assay_data_property/?target=${encodeURIComponent(targetId)}`;
+  const byId = new Map();
+  const observationUrls = new Set();
+  const compoundUrls = new Set();
+  for (const { id, cmpd } of observations) {
+    const urls = [];
+    if (id != null) {
+      urls.push(`${base_url}/api/activity_data/?site_observation=${encodeURIComponent(id)}`);
+      observationUrls.add(urls[0]);
+    }
+    if (cmpd != null) {
+      const url = `${base_url}/api/activity_data/?compound=${encodeURIComponent(cmpd)}`;
+      urls.push(url);
+      compoundUrls.add(url);
+    }
+    byId.set(String(id), urls);
+  }
+  const pending = new Set([definitions, ...observationUrls, ...compoundUrls]);
+  const pages = new Map();
+  const publishedUrls = new Set();
+  const readyIds = new Set();
+  let visible = [];
+  let timer;
   let failed = false;
   const currentOwner = () => !failed && active();
-  // Bound the complete request, including pagination. Stop scheduling when the panel/input owner disappears.
-  await Promise.all(
-    Array.from({ length: Math.min(4, requests.length) }, async () => {
-      while (currentOwner() && index < requests.length) {
-        const current = index++;
-        try {
-          pages[current] = await paginated(requests[current], currentOwner);
-        } catch (error) {
-          failed = true;
-          throw error;
+  const publishVisible = () => {
+    timer = undefined;
+    if (!onPartial || !active() || !pages.has(definitions)) return;
+    let changed = false;
+    for (const id of visible) {
+      const urls = byId.get(id);
+      if (!readyIds.has(id) && urls?.every(url => pages.has(url))) {
+        readyIds.add(id);
+        urls.forEach(url => publishedUrls.add(url));
+        changed = true;
+      }
+    }
+    if (changed)
+      onPartial({
+        definitions: pages.get(definitions),
+        records: collectRecords(Array.from(publishedUrls, url => pages.get(url))),
+        readyIds: new Set(readyIds)
+      });
+  };
+  const schedulePublish = () => {
+    if (onPartial && timer === undefined && visible.some(id => !readyIds.has(id))) {
+      timer = setTimeout(publishVisible, 80);
+    }
+  };
+  const unsubscribe = subscribeVisible?.(ids => {
+    visible = ids;
+    schedulePublish();
+  });
+  const read = async () => {
+    while (currentOwner() && pending.size) {
+      let next = pending.values().next().value;
+      if (next !== definitions) {
+        for (const id of visible) {
+          const priority = byId.get(id)?.find(url => pending.has(url));
+          if (priority) {
+            next = priority;
+            break;
+          }
         }
       }
-    })
-  );
-  const records = new Map();
-  pages.slice(1).forEach(page =>
-    page.forEach(record => {
-      const key = record.id === undefined ? JSON.stringify(record) : String(record.id);
-      records.set(key, record);
-    })
-  );
-  return { definitions: pages[0] || [], records: [...records.values()] };
+      pending.delete(next);
+      try {
+        pages.set(next, await paginated(next, currentOwner));
+        if (currentOwner()) schedulePublish();
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, pending.size) }, read));
+    if (!active()) return { definitions: [], records: [] };
+    return {
+      definitions: pages.get(definitions),
+      records: collectRecords([...observationUrls, ...compoundUrls].map(url => pages.get(url)))
+    };
+  } catch (error) {
+    clearTimeout(timer);
+    publishVisible();
+    throw error;
+  } finally {
+    unsubscribe?.();
+    clearTimeout(timer);
+  }
 };

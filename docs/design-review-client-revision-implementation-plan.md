@@ -7,7 +7,7 @@ The [3D card plan](design-review-3d-card-plan.md) extends this work with simulta
 Date: 2026-11-25
 
 Stages 1–4 were implemented on 2026-11-25. Stages 1–2 and 4 include local Chrome checks and stage 3 includes local
-Edge checks. Stage 1 also includes live backend and RDKit WASM checks. Stage 5 saves a personal review on a traffic-light click and a second review when the user saves a written comment (D21). Stage 6 calculates Review diagrams with the NGL worker and RDKit. Stage 7 adds the target-wide Export preview. Stage 8 restores Review settings across snapshots and supplies defaults for older snapshots. Stage 9 records the full suite, native integration and performance runs. User
+Edge checks. Stage 1 also includes live backend and RDKit WASM checks. Stage 5 stages a personal grade and saves it together with a written comment (D22). Stage 6 calculates Review diagrams with the NGL worker and RDKit. Stage 7 adds the target-wide Export preview. Stage 8 restores Review settings across snapshots and supplies defaults for older snapshots. Stage 9 records the full suite, native integration and performance runs. User
 acceptance remains pending. Each stage below records its automated checks, browser observations and remaining checks.
 
 Stage-2 sizing follow-up: compact card spacing and a one-row default pane are implemented; manual sizes remain
@@ -66,6 +66,7 @@ D1–D18 were supplied or explicitly confirmed by the user on 2026-11-25. Later 
 | D19 | On 2026-11-26 the user requested a slider beside Ascending to shrink every Design Review card together with its content and controls. The existing card size is the maximum. | Scale the entire card grid within the pane. Use the existing 360 × 540 px card at 100%. |
 | D20 | Select score should offer only float fields from the imported SDF. | The header and individual card selectors use the field's imported data type. This supersedes the stage-3 text/link display fallback. |
 | D21 | Clicking a personal grade immediately saves a review with the literal comment `None`. Save comment creates another review with that grade and the written text. | Supersedes the staged grade selection in D17. Each action creates a separate personal history record. |
+| D22 | Restore D17. Selecting a traffic light stages the grade locally. **Save comment** submits one personal review containing the grade and a nonblank comment. | Supersedes D21 for new submissions. Previously saved reviews remain available in History. |
 
 Stage 4 implements D3 through a dedicated Design Review adapter method. The preservation warning in `AGENTS.md`
 now describes physical group centering in Review and equal-per-ligand centering for navigator and transfer actions.
@@ -100,8 +101,8 @@ feedback shows a problem; record any resulting decision here before changing the
   Review and target/snapshot switches retain drafts in the current page session, without showing another target's text.
   Keep drafts out of saved snapshots/browser storage, label unsaved text clearly, and do not silently submit it. A full
   browser reload clears unsaved drafts; confirmed comments are loaded from the backend.
-- Choosing a card light saves the personal grade with the comment `None` (D21). Save comment appends the selected
-  personal grade and written comment as another peer review. The separate shared-grade indicator and filters use main status.
+- Choosing a card light stages a personal grade (D22). **Save comment** submits the grade and written comment
+  together. The separate shared-grade indicator and filters use main status.
 - The 2D/Interactions switch affects the card content only. Keep score, grade, comment draft, and group visibility
   intact when switching. Starting Interactions selects the design; its previous/next controls traverse that
   design and its deduplicated inspirations, with clear IDs and disabled end arrows. Unavailable diagrams are not empty
@@ -1130,6 +1131,14 @@ After an export, the card can recover the user's grade-only entry from History, 
 - **Agent browser NOT RUN.** Card interaction was exercised in React DOM tests and the backend was checked separately using the temporary design.
 - **User acceptance PENDING.** In a test target, click red with an empty comment box. Open History and check for a BAD review with `None`. Enter text, click **Save comment**, and check for a second BAD review containing that text.
 
+### Stage 5 follow-up. Restore explicit submission, 2026-12-08
+
+The user requested the original grade-and-comment workflow. Selecting or changing a light updates the card draft and its **Unsaved** indicator. **Save comment** requires a personal grade and text after trimming whitespace. It sends a single personal review and retains the draft if the save fails. Cards can still read older personal reviews saved with `None`, including ones later promoted by export. [Grade controller](../js/components/preview/review/reviewMainStatus.js) · [Comment controls](../js/components/preview/review/ReviewComments.js)
+
+- **React and API tests PASS.** The reviewMainStatus, RhsReviewPanel and ReviewExportAction suites passed all 36 tests. They cover changing lights, whitespace, closing and reopening a card before saving, the exact grade-and-comment POST, duplicate clicks, retry and historical reviews.
+- **Build and static checks PASS.** The isolated production build and Django bundle stats validator passed with the two usual bundle-size warnings. Targeted ESLint and `git diff --check` passed. The Moorhen asset verifier checked 262 files.
+- **Live backend NOT RUN.** Network assertions used a mocked API. User acceptance is pending. To check a deployed test target, select one light, switch to another, and check History. Add a comment and press **Save comment**. History should gain one entry containing the final grade and the written text.
+
 ### Stage 6. Implement frontend interaction diagrams with the NGL detector
 
 **Deliverable:** a working card interaction view, calculated entirely in the browser with the existing NGL-derived
@@ -1643,3 +1652,49 @@ NGL-only stage-6 implementation plan below. The ProLIF/backend exclusion remains
 - PASS: documentation checks confirmed stages 1-9, interaction sub-stages 6a-6d, decision D13, valid local links, LF line
   endings, no trailing whitespace and no active native-Moorhen provider stage. `git -c core.safecrlf=false diff --check`
   passed. No application source or dependency changes were made.
+
+### Shared backend score properties across uploads (2026-12-09)
+
+The user requested one Review score and sort choice for each backend `result_property` ID. For these
+properties this replaces the upload-specific choices described in the earlier stages.
+`reviewDataModel.js` groups result rows by property ID and retains each row's upload and result ID.
+Dataset membership still governs which compound-level results apply to an observation. Equal names
+on different property IDs remain distinct. Legacy scores without a backend property ID keep their
+source-specific keys. Conflicting values for one observation remain unavailable for sorting.
+
+Header selections, card overrides and RHS sort settings accept the shared property key. A saved
+upload-specific choice resolves to the shared key when its corresponding result source is present.
+
+- **PASS, live Django Preview.** On Flavi_NS5_RdRp, `moc_combo` appeared once in the header score
+  and sort selectors, and once in each of three sampled card selectors. Selected both sort directions
+  in the Review panel. Compared all 1,136 entries supplied to the displayed grid against the two
+  source SDFs in each direction. Every design appeared once with its supplied score, including
+  1,000 Mocassin and 136 Knitwork designs. Ascending scores ran from 0.236 to 0.937 and descending
+  scores from 0.937 to 0.236.
+- **PASS, focused tests.** The Review model, ordering, score row, shared filters and saved settings
+  suites passed all 44 tests, including restoration of upload-specific header, card and sort choices.
+- **PASS, full suite.** `corepack yarn test:ci --silent` passed all 1,029 tests in 140 suites.
+- **PASS, build and lint.** The isolated production build and Django bundle-stats validation passed.
+  All 262 Moorhen assets verified. Webpack reported its two size warnings. Targeted ESLint passed.
+
+**Manual check for user acceptance.** Open Design Review for Flavi_NS5_RdRp, choose `moc_combo`
+under both Select score and Sort by, then toggle Ascending. Confirm cards from both uploads appear
+in the shared score order. User acceptance is pending.
+
+### Score download feedback (2026-12-09)
+
+Design Review shows “Downloading more scores…” beside Select score while choices are available and
+the download is still running. The toolbar reads the score loader's existing status. Users can
+select a downloaded score immediately and keep that selection when the download finishes.
+
+- **PASS, live Preview.** Delayed one score request in an isolated browser. Selected `moc_combo`
+  while the message was visible. After releasing the request and allowing the download to finish,
+  the message disappeared, the selection persisted, and score sorting became available.
+- **PASS, automated.** All 11 tests in `ReviewScoreRow`, `useRhsReviewData` and `reviewDataApi`
+  passed, including partial downloads, successful completion and removal of the loading message
+  on error. Targeted ESLint passed.
+- **PASS, build.** The isolated production build and Django bundle-stats validation passed. All 262
+  Moorhen assets verified. Webpack reported its two size warnings.
+
+**Manual check for user acceptance.** Open Design Review during a score download and choose an
+available score. Confirm the message clears when loading finishes. User acceptance is pending.

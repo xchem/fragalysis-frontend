@@ -5,6 +5,9 @@ import * as api from '../api/tagsApi';
 import { getActivityColumns, getActivityData } from '../../molecule/observationUnifiedView/api';
 import {
   setAllMolLists,
+  setDataAreDownloaded,
+  setDataAreDownloading,
+  setErrorOccuredDuringDownload,
   setLHSCompoundsList,
   setRHSCompoundsList,
   setMoleculeTags
@@ -40,6 +43,56 @@ const load = async ({ observations = [], tags = [], poses = [], identifiers = []
 };
 
 describe('preview target preparation', () => {
+  it.each(['observations', 'poses'])('keeps downloading when %s finish first', async first => {
+    expect.hasAssertions();
+    api.getTags.mockResolvedValue([]);
+    api.getComputedSetInspirationMappings.mockResolvedValue([]);
+    api.getCompoundIdentifiers.mockResolvedValue([]);
+    api.getTagCategories.mockResolvedValue([]);
+    const observations = Promise.withResolvers();
+    const poses = Promise.withResolvers();
+    api.getAllDataNew.mockClear().mockReturnValueOnce(observations.promise);
+    api.getPoses.mockClear().mockReturnValueOnce(poses.promise);
+    const store = mockStore({});
+    const loading = store.dispatch(loadMoleculesAndTagsNew(1));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(api.getAllDataNew).toHaveBeenCalledWith(1);
+    expect(api.getPoses).toHaveBeenCalledWith(1);
+    if (first === 'observations') observations.resolve({ results: [] });
+    else poses.resolve([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(store.getActions()).not.toContainEqual(setDataAreDownloading(false));
+    expect(store.getActions()).not.toContainEqual(setDataAreDownloaded(true));
+    observations.resolve({ results: [] });
+    poses.resolve([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(store.getActions()).toContainEqual(setDataAreDownloading(false));
+    expect(store.getActions()).not.toContainEqual(setAllMolLists([]));
+    expect(await loading).toBe(true);
+    expect(store.getActions().at(-1)).toStrictEqual(setDataAreDownloaded(true));
+  });
+
+  it('reports a rejected pose request without marking the target downloaded', async () => {
+    expect.hasAssertions();
+    api.getTags.mockResolvedValue([]);
+    api.getComputedSetInspirationMappings.mockResolvedValue([]);
+    api.getCompoundIdentifiers.mockResolvedValue([]);
+    api.getTagCategories.mockResolvedValue([]);
+    api.getAllDataNew.mockResolvedValueOnce({ results: [] });
+    api.getPoses.mockRejectedValueOnce(new Error('Pose request failed'));
+    const store = mockStore({});
+    const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await store.dispatch(loadMoleculesAndTagsNew(1))).toBe(false);
+      expect(store.getActions()).toContainEqual(setErrorOccuredDuringDownload(true));
+      expect(store.getActions()).not.toContainEqual(setDataAreDownloaded(true));
+      expect(store.getActions()).toContainEqual(setDataAreDownloading(false));
+      expect(store.getActions()).not.toContainEqual(setLHSCompoundsList([]));
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
   it('preserves strict IDs, observation order, owned arrays, orphan poses and backend RHS pose IDs', async () => {
     expect.hasAssertions();
     const observations = [

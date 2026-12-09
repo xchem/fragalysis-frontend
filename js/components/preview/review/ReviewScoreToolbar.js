@@ -62,6 +62,11 @@ export const ReviewScoreToolbar = ({ model, ordering, disabled, cardSizePercent 
           </select>
         </RichTooltip>
       </label>
+      {model.scoreDataStatus === 'loading' && metric && (
+        <Typography component="span" variant="body2" role="status" className={classes.feedback}>
+          {metrics.length ? 'Downloading more scores…' : 'Downloading scores…'}
+        </Typography>
+      )}
       {ordering && (
         <>
           <label className={classes.field}>

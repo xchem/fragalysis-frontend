@@ -1,7 +1,7 @@
 import { buildRhsObservationData } from '../molecule/utils/rhsObservations';
 import { designPose } from '../molecule/utils/fixtures/designPose';
 import { resolveRhsReviewGroup } from './rhsReviewInspirations';
-import { buildReviewDataModel, createReviewDataSelector, getReviewScore } from './reviewDataModel';
+import { buildReviewDataModel, createReviewDataSelector, getReviewMetricId, getReviewScore } from './reviewDataModel';
 
 const source = () => {
   const observations = [
@@ -70,8 +70,8 @@ const modelFor = input => buildReviewDataModel({ ...input, data: buildRhsObserva
 const metric = (model, kind, source, name, type) =>
   model.scoreDefinitions.find(
     definition =>
-      definition.source.kind === kind &&
-      definition.source.id === source &&
+      definition.source?.kind === kind &&
+      definition.source?.id === source &&
       definition.name === name &&
       (!type || definition.type === type)
   );
@@ -124,20 +124,27 @@ describe('shared Review card data', () => {
     expect(JSON.stringify(input)).toBe(before);
   });
 
-  it('keeps scores qualified by source/type/unit and preserves negative, zero, text and unavailable values', () => {
+  it('retains the source of each result and keeps legacy scores and conflicting values distinct', () => {
     expect.hasAssertions();
     const model = modelFor(source());
     const first = model.byId.get('1');
-    const energy = metric(model, 'computed-set', '7', 'Energy');
+    const energy = model.scoreDefinitions.find(definition => definition.id === getReviewMetricId({ property: 3 }));
     expect(energy).toMatchObject({
       type: 'number',
       dataType: 'float',
       unit: 'kcal/mol',
-      label: 'Energy (Method A) [kcal/mol]'
+      label: 'Energy [kcal/mol]'
     });
-    expect(getReviewScore(first, energy.id)).toMatchObject({ value: -36.665237, available: true, sortable: true });
-    expect(getReviewScore(first, metric(model, 'computed-set', '8', 'Energy').id).value).toBe(0);
-    expect(getReviewScore(first, metric(model, 'computed-set', '7', 'Outcome').id).value).toBe('acceptable');
+    expect(getReviewScore(first, energy.id)).toMatchObject({
+      available: false,
+      sortable: false,
+      reason: 'multiple-values',
+      records: [
+        { value: -36.665237, source: { id: '7' } },
+        { value: 0, source: { id: '8' } }
+      ]
+    });
+    expect(getReviewScore(first, getReviewMetricId({ property: 4 })).value).toBe('acceptable');
     expect(getReviewScore(first, metric(model, 'dataset', '8', 'Energy', 'number').id).value).toBe(0);
     expect(getReviewScore(first, metric(model, 'dataset', '8', 'Energy', 'text').id).value).toBe('0');
     expect(getReviewScore(model.byId.get('2'), energy.id)).toMatchObject({
@@ -148,10 +155,27 @@ describe('shared Review card data', () => {
     expect(getReviewScore(model.byId.get('2'), 'absent')).toMatchObject({ available: false, sortable: false });
     expect(
       model.scoreDefinitions.some(
-        definition => definition.source.id === '100' || definition.property === '999' || definition.name === '_id'
+        definition => definition.source?.id === '100' || definition.property === '999' || definition.name === '_id'
       )
     ).toBe(false);
     expect(new Set(model.scoreDefinitions.map(definition => definition.id)).size).toBe(model.scoreDefinitions.length);
+  });
+
+  it('shares a backend property across uploads while keeping a different property with the same name separate', () => {
+    expect.hasAssertions();
+    const input = source();
+    input.moleculeLists = { 7: [input.observations[0]], 8: [input.observations[1]] };
+    input.scoreData.definitions.push({ ...input.scoreData.definitions[0], id: 9 });
+    input.scoreData.records = [
+      { site_observation: 1, computed_set: 7, result_property: 3, float_value: -4 },
+      { site_observation: 2, computed_set: 8, result_property: '3', float_value: 0 },
+      { site_observation: 2, result_upload: 6, result_property: 9, float_value: 5 }
+    ];
+    const model = modelFor(input);
+    expect(model.scoreDefinitions.map(d => d.property)).toStrictEqual(['3', '9']);
+    const metricId = getReviewMetricId({ property: 3 });
+    expect(model.items.map(item => getReviewScore(item, metricId).value)).toStrictEqual([-4, 0]);
+    expect(getReviewScore(model.byId.get('2'), getReviewMetricId({ property: 9 })).value).toBe(5);
   });
 
   it('does not silently average conflicting results, coerce invalid numerics, or sort qualified measurements as exact', () => {
@@ -182,13 +206,13 @@ describe('shared Review card data', () => {
       }
     ];
     const model = modelFor(input);
-    const energy = metric(model, 'computed-set', '7', 'Energy');
-    expect(getReviewScore(model.byId.get('1'), energy.id)).toMatchObject({
+    const energy = getReviewMetricId({ property: 3 });
+    expect(getReviewScore(model.byId.get('1'), energy)).toMatchObject({
       value: null,
       reason: 'multiple-values',
       sortable: false
     });
-    expect(getReviewScore(model.byId.get('2'), energy.id)).toMatchObject({
+    expect(getReviewScore(model.byId.get('2'), energy)).toMatchObject({
       value: null,
       available: false,
       reason: 'invalid-value'
@@ -238,9 +262,9 @@ describe('shared Review card data', () => {
       { id: 2, compound: 5, site_observation: 1, result_property: 4, computed_set: 7, text_value: 'only v1a' }
     ];
     const model = modelFor(input);
-    const energy = metric(model, 'computed-set', '7', 'Energy');
-    expect(model.items.every(item => getReviewScore(item, energy.id).value === 0)).toBe(true);
-    expect(getReviewScore(model.byId.get('2'), metric(model, 'computed-set', '7', 'Outcome').id).available).toBe(false);
+    const energy = getReviewMetricId({ property: 3 });
+    expect(model.items.every(item => getReviewScore(item, energy).value === 0)).toBe(true);
+    expect(getReviewScore(model.byId.get('2'), getReviewMetricId({ property: 4 })).available).toBe(false);
   });
 
   it('rejects results from other targets even when this target has no property definitions', () => {

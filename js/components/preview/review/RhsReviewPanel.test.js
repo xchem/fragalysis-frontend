@@ -33,7 +33,7 @@ const OrderingControls = () => {
 };
 
 describe('rhs review observation cards', () => {
-  it('shows both datasets, follows tag/search/ordering state, and leaves images inactive', async () => {
+  it('shows both datasets, follows tag/search/ordering state, and leaves images inactive', () => {
     expect.hasAssertions();
     const originalObserver = global.ResizeObserver;
     global.ResizeObserver = class {
@@ -108,15 +108,8 @@ describe('rhs review observation cards', () => {
         'v1a'
       ]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Comments for v1a' }), { target: { value: 'Look again' } });
-      savePersonalReview.mockResolvedValueOnce({
-        id: 101,
-        site_observation: 1,
-        status: 'BAD',
-        comment: 'None',
-        user: 7
-      });
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Select red personal grade for v1a' })));
-      expect(savePersonalReview).toHaveBeenCalledWith(1, 'BAD', 'None', 7);
+      fireEvent.click(screen.getByRole('button', { name: 'Select red personal grade for v1a' }));
+      expect(savePersonalReview).not.toHaveBeenCalled();
       act(() => viewStore.dispatch(setSearchStringOfHitNavigator('v2', 'rhs')));
       expect(screen.getAllByRole('listitem')).toHaveLength(1);
       expect(screen.getByRole('listitem')).toHaveAttribute('aria-label', 'v2a');

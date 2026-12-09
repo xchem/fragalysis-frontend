@@ -220,7 +220,8 @@ describe('review ligand rendering through the application queues', () => {
     try {
       expect(first.getByRole('textbox', { name: 'Comments for v1' })).toBeEnabled();
       expect(first.getByRole('button', { name: 'Save comment' })).toBeDisabled();
-      expect(first.getByText('No scores available')).toBeInTheDocument();
+      expect(first.getByLabelText('Score value for v1')).toHaveTextContent('Loading scores');
+      expect(await first.findByText('No scores available')).toBeInTheDocument();
       expect(first.getByText('Inspiration 999 unavailable')).toBeInTheDocument();
       expect(first.getByRole('button', { name: 'Center on ligand for x12' })).toBeDisabled();
       fireEvent.click(first.getByRole('button', { name: 'Show ligand for x12' }));

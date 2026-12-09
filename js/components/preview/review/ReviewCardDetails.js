@@ -13,7 +13,7 @@ const useStyles = makeStyles({
   label: { flexShrink: 0, fontWeight: 'bold' }
 });
 
-export const ReviewCardDetails = ({ item, scoreDefinitions }) => {
+export const ReviewCardDetails = ({ item, scoreDefinitions, scoreStatus }) => {
   const classes = useStyles();
   const in3D = useCardView()?.in3D;
   return (
@@ -21,7 +21,7 @@ export const ReviewCardDetails = ({ item, scoreDefinitions }) => {
       <ReviewInspirations item={item} />
       <div className={classes.row}>
         <Typography className={classes.label}>Score</Typography>
-        <ReviewScoreRow item={item} definitions={scoreDefinitions} />
+        <ReviewScoreRow item={item} definitions={scoreDefinitions} status={scoreStatus} />
       </div>
       <div className={classes.row}>
         <Typography className={classes.label}>Your grade</Typography>

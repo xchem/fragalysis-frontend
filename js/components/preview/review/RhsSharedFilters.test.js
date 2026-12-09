@@ -240,17 +240,13 @@ describe('rhs navigator/review controlled filters', () => {
       records.push({ id: 100, computed_set: 10, site_observation: 1, result_property: 2, text_value: 'accepted' });
       records.push({ id: 101, computed_set: 10, site_observation: 1, result_property: 3, float_value: 0.75 });
       const store = setup(true, [], { definitions, records });
-      const metric = getReviewMetricId({
+      const metric = getReviewMetricId({ property: 1 });
+      const rmsd = getReviewMetricId({ property: 3 });
+      const legacyMetric = getReviewMetricId({
         source: { kind: 'computed-set', id: '10' },
         property: '1',
         dataType: 'float',
         unit: 'kcal/mol'
-      });
-      const rmsd = getReviewMetricId({
-        source: { kind: 'computed-set', id: '10' },
-        property: '3',
-        dataType: 'float',
-        unit: null
       });
       const first = () => within(screen.getByRole('listitem', { name: 'v1a', exact: true }));
       await waitFor(() => expect(screen.getByRole('combobox', { name: 'Header score' })).toHaveValue(metric));
@@ -258,11 +254,22 @@ describe('rhs navigator/review controlled filters', () => {
       expect(within(header).queryByRole('option', { name: /Outcome/ })).not.toBeInTheDocument();
       const scoreReads = loadReviewScoreData.mock.calls.length;
       expect(first().getByLabelText('Score value for v1a')).toHaveTextContent('-1');
-      fireEvent.change(first().getByRole('combobox', { name: 'Score for v1a' }), { target: { value: metric } });
+      act(() =>
+        store.dispatch({
+          type: SET_REVIEW_SETTINGS,
+          settings: { scoreDisplay: { headerMetric: legacyMetric, overrides: { 1: legacyMetric } } }
+        })
+      );
+      expect(header).toHaveValue(metric);
+      expect(first().getByRole('combobox', { name: 'Score for v1a' })).toHaveValue(metric);
       const scene = store.getState().nglReducers;
-      fireEvent.change(screen.getByRole('combobox', { name: 'Sort Review by' }), {
-        target: { value: `SCORE:${metric}` }
-      });
+      act(() =>
+        store.dispatch({
+          type: SET_REVIEW_SETTINGS,
+          settings: { orderingBySide: { rhs: { sortOption: `SCORE:${legacyMetric}`, ascending: true } } }
+        })
+      );
+      expect(screen.getByRole('combobox', { name: 'Sort Review by' })).toHaveValue(`SCORE:${metric}`);
       const ascendingIds = Array.from({ length: 79 }, (_, index) => index + 1)
         .sort((a, b) => -(a % 7) + (b % 7) || a - b)
         .concat(80);

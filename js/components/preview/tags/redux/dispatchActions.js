@@ -103,6 +103,8 @@ export const getMoleculeForId = molId => (dispatch, getState) => {
 export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) => {
   try {
     dispatch(setDataAreDownloading(true));
+    dispatch(setDataAreDownloaded(false));
+    dispatch(setErrorOccuredDuringDownload(false));
     // console.log(`snapshotDebug - loadMoleculesAndTagsNew - before getTags`);
     let tags = await getTags(targetId);
     let computedSetInspirationMappings = [];
@@ -157,7 +159,10 @@ export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) =>
     // const canonConformSitest = await getCanonConformSites(targetId);
 
     // console.log(`snapshotDebug - loadMoleculesAndTagsNew - before getAllDataNew`);
-    const data = await getAllDataNew(targetId);
+    const [data, poses] = await Promise.all([getAllDataNew(targetId), getPoses(targetId)]);
+    dispatch(setDataAreDownloading(false));
+    // Let the progress dialog update before preparing and mounting the target lists.
+    await new Promise(resolve => setTimeout(resolve, 0));
     // console.log(`snapshotDebug - loadMoleculesAndTagsNew - after getAllDataNew`);
     // console.log(`snapshotDebug - loadMoleculesAndTagsNew - no. of molecules received: ${data?.results?.length}`);
     const computedInspirationsByObservation = {};
@@ -238,56 +243,34 @@ export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) =>
     dispatch(setCompoundIdentifiers(compoundIdentifiers));
     dispatch(setAllDataLoaded(true));
 
-    // console.log(`snapshotDebug - loadMoleculesAndTagsNew - before getPoses`);
-    return getPoses(targetId).then(poses => {
-      // console.log(`snapshotDebug - loadMoleculesAndTagsNew - after getPoses`);
-      const modifiedLhsPoses = [];
-      const modifiedRhsPoses = [];
-      // console.log(`snapshotDebug - loadMoleculesAndTagsNew - no. of poses received: ${poses?.length}`);
-      poses?.forEach(pose => {
-        const siteObs = getObservations(pose.site_observations);
-        const firstObs = siteObs[0];
+    const modifiedLhsPoses = [];
+    const modifiedRhsPoses = [];
+    // console.log(`snapshotDebug - loadMoleculesAndTagsNew - no. of poses received: ${poses?.length}`);
+    poses?.forEach(pose => {
+      const siteObs = getObservations(pose.site_observations);
+      const firstObs = siteObs[0];
 
-        let newObject = { ...pose };
-        newObject['smiles'] = firstObs?.smiles;
-        newObject['code'] = `${pose.display_name}`;
-        newObject['canonSiteConf'] = firstObs?.canon_site_conf;
-        newObject['canonSite'] = pose.canon_site;
+      let newObject = { ...pose };
+      newObject['smiles'] = firstObs?.smiles;
+      newObject['code'] = `${pose.display_name}`;
+      newObject['canonSiteConf'] = firstObs?.canon_site_conf;
+      newObject['canonSite'] = pose.canon_site;
 
-        // get activity data for its compound and all associated site observations
-        const activityData = (compoundActivityDataMap[pose.compound] ?? []).concat(
-          pose.site_observations.flatMap(id => siteObservationActivityDataMap[id] ?? [])
-        );
-        if (activityData.length > 0) {
-          newObject['activityData'] = activityData;
-        }
-        // else {
-        //   // TODO just for test!!
-        //   const tmp = Object.keys(compoundActivityDataMap);
-        //   const activities = compoundActivityDataMap[tmp[Math.floor((Math.random() * tmp.length))]];
-        //   newObject['activityData'] = activities;
-        // }
+      // get activity data for its compound and all associated site observations
+      const activityData = (compoundActivityDataMap[pose.compound] ?? []).concat(
+        pose.site_observations.flatMap(id => siteObservationActivityDataMap[id] ?? [])
+      );
+      if (activityData.length > 0) {
+        newObject['activityData'] = activityData;
+      }
+      // else {
+      //   // TODO just for test!!
+      //   const tmp = Object.keys(compoundActivityDataMap);
+      //   const activities = compoundActivityDataMap[tmp[Math.floor((Math.random() * tmp.length))]];
+      //   newObject['activityData'] = activities;
+      // }
 
-        const associatedObs = siteObs.sort((a, b) => {
-          if (a.code < b.code) {
-            return -1;
-          }
-          if (a.code > b.code) {
-            return 1;
-          }
-          return 0;
-        });
-        newObject['associatedObs'] = associatedObs;
-
-        // Virtual observations have no experiment.
-        if (firstObs?.experiment === null) {
-          modifiedRhsPoses.push(newObject);
-        } else {
-          modifiedLhsPoses.push(newObject);
-        }
-      });
-
-      modifiedLhsPoses.sort((a, b) => {
+      const associatedObs = siteObs.sort((a, b) => {
         if (a.code < b.code) {
           return -1;
         }
@@ -296,33 +279,51 @@ export const loadMoleculesAndTagsNew = targetId => async (dispatch, getState) =>
         }
         return 0;
       });
-      modifiedRhsPoses.sort((a, b) => {
-        if (a.code < b.code) {
-          return -1;
-        }
-        if (a.code > b.code) {
-          return 1;
-        }
-        return 0;
-      });
-      dispatch(setLHSCompoundsList(modifiedLhsPoses));
-      dispatch(setRHSCompoundsList(modifiedRhsPoses));
-      // TODO there are assay columns for lhs and scores for rhs mixed together so do not set it atm
-      // dispatch(setLHSExtraColumns(lhsExtraColumns));
-      // console.log(`snapshotDebug - loadMoleculesAndTagsNew - end of function`);
+      newObject['associatedObs'] = associatedObs;
+
+      // Virtual observations have no experiment.
+      if (firstObs?.experiment === null) {
+        modifiedRhsPoses.push(newObject);
+      } else {
+        modifiedLhsPoses.push(newObject);
+      }
     });
+
+    modifiedLhsPoses.sort((a, b) => {
+      if (a.code < b.code) {
+        return -1;
+      }
+      if (a.code > b.code) {
+        return 1;
+      }
+      return 0;
+    });
+    modifiedRhsPoses.sort((a, b) => {
+      if (a.code < b.code) {
+        return -1;
+      }
+      if (a.code > b.code) {
+        return 1;
+      }
+      return 0;
+    });
+    dispatch(setLHSCompoundsList(modifiedLhsPoses));
+    dispatch(setRHSCompoundsList(modifiedRhsPoses));
+    // TODO there are assay columns for lhs and scores for rhs mixed together so do not set it atm
+    // dispatch(setLHSExtraColumns(lhsExtraColumns));
+    dispatch(setDataAreDownloaded(true));
+    return true;
   } catch (error) {
     console.error('Error loading molecules and tags:', error);
     dispatch(setErrorOccuredDuringDownload(true));
+    dispatch(setDataAreDownloading(false));
     dispatch(
       addToastMessage({
         text: `Error while downloading data. Please try again later. If the issue persists please contact us.`,
         level: TOAST_LEVELS.ERROR
       })
     );
-  } finally {
-    dispatch(setDataAreDownloading(false));
-    dispatch(setDataAreDownloaded(true));
+    return false;
   }
 };
 

@@ -12,10 +12,12 @@ import MoorhenViewerAdapter from '../../../viewer/MoorhenViewerAdapter';
 import { initializeMoorhenCcp4Module } from '../../moorhenProof/moorhenCcp4';
 import { installMoorhenWorkerBridge } from '../moorhenWorkerBridge';
 import { createMemoryStorage } from '../moorhenStorage';
+import { useMoorhenStartupFailure } from '../useMoorhenStartupFailure';
 import './viewer.css';
 
-function CardContainer(props) {
+function CardContainer({ onStartupFailure, ...props }) {
   const instance = useMoorhenInstance();
+  useMoorhenStartupFailure(instance, onStartupFailure);
   useLayoutEffect(() => {
     // Same-origin frames share IndexedDB. Install card-owned preferences before
     // MoorhenContainer's passive effect restores and subscribes to them.
@@ -24,8 +26,9 @@ function CardContainer(props) {
   return <MoorhenContainer {...props} />;
 }
 
-export async function mountCardViewer({ assetRoot, signal, onReady, onError }) {
+export async function mountCardViewer({ assetRoot, signal, onReady, onError, onStarting }) {
   if (!window.crossOriginIsolated) throw new Error('The 3D card requires a cross-origin isolated Preview.');
+  onStarting?.();
   const wasm = { assetUrl: assetRoot + '/wasm' };
   const releaseBridge = await installMoorhenWorkerBridge(wasm);
   let root;
@@ -93,6 +96,7 @@ export async function mountCardViewer({ assetRoot, signal, onReady, onError }) {
       <Provider store={store}>
         <MoorhenInstanceProvider menuSystem={new MoorhenMenuSystem()}>
           <CardContainer
+            onStartupFailure={error => onError(new Error('Moorhen failed to start. ' + (error?.message || String(error))))}
             moorhenInstanceRef={instance}
             commandCentre={commandCentre}
             glRef={glRef}

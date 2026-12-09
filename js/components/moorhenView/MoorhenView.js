@@ -1,7 +1,21 @@
-import React, { memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import React, {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
+import { Alert, Box, CircularProgress, Typography } from '@mui/material';
 import { Provider, useDispatch, useSelector } from 'react-redux';
-import { MoorhenContainer, createMoorhenStore, MoorhenMenuSystem, MoorhenInstanceProvider } from 'moorhen/react-lib';
+import {
+  MoorhenContainer,
+  createMoorhenStore,
+  MoorhenMenuSystem,
+  MoorhenInstanceProvider,
+  useMoorhenInstance
+} from 'moorhen/react-lib';
 import { NglContext } from '../nglView/nglProvider';
 import MoorhenViewerAdapter from '../../viewer/MoorhenViewerAdapter';
 import { moorhenProofConfig } from '../../config/moorhenProof';
@@ -14,18 +28,23 @@ import { installMoorhenWorkerBridge } from './moorhenWorkerBridge';
 import { createMemoryStorage } from './moorhenStorage';
 import { useInitialViewerPresentation } from './useInitialViewerPresentation';
 import { useMoorhenInteractionPreferences } from './useMoorhenInteractionPreferences';
+import { MOORHEN_INITIALIZATION_TIMEOUT_MS, useMoorhenStartupFailure } from './useMoorhenStartupFailure';
 import { NGL_VIEW_DEFAULT_VALUES } from '../nglView/constants';
 import { applyViewerParameters } from '../../reducers/ngl/viewParameters';
 import { normaliseMoorhenColour } from '../../viewer/moorhenAdapterUtils';
 
 const assetRoot = `${moorhenProofConfig.assetUrl}/MoorhenAssets`;
 
-const MOORHEN_INITIALIZATION_TIMEOUT_MS = 300000;
-
 const getMoorhenInitializationState = store => {
   const { cootInitialized, userPreferencesMounted } = store.getState().generalStates;
   return cootInitialized === true && userPreferencesMounted === true;
 };
+
+function MainMoorhenContainer({ onStartupFailure, ...props }) {
+  const instance = useMoorhenInstance();
+  useMoorhenStartupFailure(instance, onStartupFailure);
+  return <MoorhenContainer {...props} />;
+}
 
 const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailure, sceneVisible, viewParams }) => {
   const { getViewerAdapter, registerNglView, unregisterNglView } = useContext(NglContext);
@@ -48,6 +67,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
   const [ccp4ModuleReady, setCcp4ModuleReady] = useState(false);
   const [workerBridgeReady, setWorkerBridgeReady] = useState(false);
   const [status, setStatus] = useState('Starting Moorhen runtimes...');
+  const [cootRuntimeBits, setCootRuntimeBits] = useState(null);
   const [error, setError] = useState('');
   const viewParamsRef = useRef(viewParams);
   viewParamsRef.current = viewParams;
@@ -231,12 +251,36 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
     applyViewerParameters(getViewerAdapter(div_id), viewParams, NGL_VIEW_DEFAULT_VALUES);
   }, [div_id, getViewerAdapter, viewParams]);
 
+  useEffect(() => {
+    if (status !== 'Moorhen ready') return undefined;
+    let active = true;
+    const readRuntime = async () => {
+      try {
+        const reply = await commandCentre.current.cootCommand(
+          { command: 'is64bit', commandArgs: [], returnType: 'boolean' },
+          false
+        );
+        const { status: commandStatus, result: is64bit } = reply.data.result;
+        if (active && commandStatus === 'Completed' && typeof is64bit === 'boolean') {
+          setCootRuntimeBits(is64bit ? 64 : 32);
+        }
+      } catch (readError) {
+        if (active) console.warn('Unable to determine the active Coot runtime', readError);
+      }
+    };
+    readRuntime();
+    return () => {
+      active = false;
+    };
+  }, [status]);
+
   return (
     <Provider store={store}>
       <Box
         ref={containerRef}
         id={div_id}
         data-viewer-engine="moorhen"
+        data-coot-runtime-bits={cootRuntimeBits}
         data-initial-view-status={sceneVisible ? 'ready' : 'preparing'}
         sx={{
           position: 'relative',
@@ -262,7 +306,8 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
         {workerBridgeReady && ccp4ModuleReady && (
           <div className="fragalysis-moorhen-host" style={{ height: '100%' }}>
             <MoorhenInstanceProvider menuSystem={menuSystem}>
-              <MoorhenContainer
+              <MainMoorhenContainer
+                onStartupFailure={reportInitializationFailure}
                 moorhenInstanceRef={instanceRef}
                 parentElementRef={containerRef}
                 glRef={glRef}
@@ -284,27 +329,42 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
           </div>
         )}
         <Box
-          role="status"
-          data-moorhen-adapter-status={error ? 'error' : status === 'Moorhen ready' ? 'ready' : 'initializing'}
           sx={{
             position: 'absolute',
             left: 8,
             bottom: 8,
             zIndex: theme => theme.zIndex.tooltip,
             display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            px: 1,
-            py: 0.5,
-            color: '#fff',
-            bgcolor: error ? 'rgba(160, 28, 28, 0.92)' : 'rgba(20, 25, 32, 0.88)',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: 0.5,
+            maxWidth: 'calc(100% - 16px)',
             pointerEvents: 'none'
           }}
         >
-          {!error && (status !== 'Moorhen ready' || !sceneVisible) && <CircularProgress size={16} color="inherit" />}
-          <Typography variant="caption" sx={{ color: 'inherit' }}>
-            {error || (status === 'Moorhen ready' && !sceneVisible ? 'Preparing view...' : status)}
-          </Typography>
+          {cootRuntimeBits === 32 && !error && (
+            <Alert severity="warning" variant="filled" role="status" sx={{ maxWidth: 360, py: 0 }}>
+              32-bit Moorhen is in use. Coot has a 2 GiB memory limit. Large ligand selections may run out of memory.
+            </Alert>
+          )}
+          <Box
+            role="status"
+            data-moorhen-adapter-status={error ? 'error' : status === 'Moorhen ready' ? 'ready' : 'initializing'}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              px: 1,
+              py: 0.5,
+              color: '#fff',
+              bgcolor: error ? 'rgba(160, 28, 28, 0.92)' : 'rgba(20, 25, 32, 0.88)'
+            }}
+          >
+            {!error && (status !== 'Moorhen ready' || !sceneVisible) && <CircularProgress size={16} color="inherit" />}
+            <Typography variant="caption" sx={{ color: 'inherit' }}>
+              {error || (status === 'Moorhen ready' && !sceneVisible ? 'Preparing view...' : status)}
+            </Typography>
+          </Box>
         </Box>
       </Box>
     </Provider>
