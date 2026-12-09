@@ -137,9 +137,22 @@ const isMolfileData = source =>
   /(?:^|\r?\n)M {2}END[ \t]*(?:\r?\n|$)/.test(source) &&
   // Some legacy V2000 writers leave the version field of the counts line blank.
   (/V(?:2000|3000)/.test(source) || /^\s*\d{1,3}\s*\d{1,3}/.test(source.split(/\r?\n/, 4)[3] || ''));
-// Restrict the card workaround to chlorine atom records, including legacy V2000 counts lines.
+// Check atom records only, including legacy V2000 files with an unversioned counts line.
 const hasMolfileChlorine = sdf =>
   /^(?:[ \d.+-]{30} Cl\b|M {2}V30[ \t]+\d+[ \t]+Cl[ \t])/im.test(sdf.split(/^M {2}END\b/m, 1)[0]);
+
+// Moorhen 1.2.0-beta.0 can emit Cl1 in its PDB and CL1 in the molecule's bond dictionary.
+const matchChlorineAtomNames = (pdb, dictionary) => {
+  const chlorineAtoms = dictionary.matchAll(/^[ \t]*UNL[ \t]+(CL\d+)[ \t]+(?:Cl|CL)\b/gm);
+  const dictionaryNames = new Set(Array.from(chlorineAtoms, match => match[1]));
+  if (!dictionaryNames.size) return pdb;
+  return pdb.replace(/^(?:HETATM|ATOM {2}).+$/gm, line => {
+    if (line.slice(76, 78).trim().toUpperCase() !== 'CL') return line;
+    const name = line.slice(12, 16).toUpperCase();
+    return dictionaryNames.has(name.trim()) ? line.slice(0, 12) + name + line.slice(16) : line;
+  });
+};
+
 const isUrl = source =>
   typeof source === 'string' &&
   !source.includes('\n') &&
@@ -230,7 +243,6 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     instance,
     store = instance?.store,
     monomerLibraryPath = './monomers',
-    matchChlorineAtomNames = false,
     containerElement = null
   } = {}) {
     super();
@@ -244,7 +256,6 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     this.glRef = glRef;
     this.store = store;
     this.monomerLibraryPath = monomerLibraryPath;
-    this.matchChlorineAtomNames = matchChlorineAtomNames;
     this.containerElement = containerElement;
     this.objectsByName = new Map();
     this.objectOperations = new Map();
@@ -668,7 +679,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         const fileName = `fragalysis-${createUuid()}.pdb`;
         const { name } = entry.options;
         requests.set(fileName, entry);
-        prepared.push({ file: new File([pair.first], fileName), metadata: { observation: name } });
+        const pdb = hasMolfileChlorine(entry.sdf) ? matchChlorineAtomNames(pair.first, pair.second) : pair.first;
+        prepared.push({ file: new File([pdb], fileName), metadata: { observation: name } });
         // Configure the batch's first mesh with the same per-molecule UNL
         // dictionary and appearance as an individual load. A global UNL
         // dictionary would assign one ligand's bonds to its neighbours.
@@ -729,7 +741,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     }
   }
 
-  async loadChlorinatedCardLigand(molecule, sdf, fileName) {
+  async loadChlorinatedLigand(molecule, sdf, fileName) {
     const response = await this.commandCentre.current.cootCommand(
       { command: 'mol_text_to_pdb', commandArgs: [sdf, 'UNL', 10, 100, true, false], returnType: 'str_str_pair' },
       true
@@ -737,16 +749,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     const { status, result } = response.data.result;
     if (status !== 'Completed' || !result?.first) throw new Error(`Unable to convert ${fileName}`);
 
-    // Moorhen 1.2.0-beta.0 can emit Cl1 in its PDB and CL1 in the bond dictionary.
-    // Match only the chlorine atom name, preserving the fixed-width coordinates and element.
     const dictionary = result.second || '';
-    const chlorineAtoms = dictionary.matchAll(/^[ \t]*UNL[ \t]+(CL\d+)[ \t]+(?:Cl|CL)\b/gm);
-    const dictionaryNames = new Set(Array.from(chlorineAtoms, match => match[1]));
-    const pdb = result.first.replace(/^(?:HETATM|ATOM {2}).+$/gm, line => {
-      if (line.slice(76, 78).trim().toUpperCase() !== 'CL') return line;
-      const name = line.slice(12, 16).toUpperCase();
-      return dictionaryNames.has(name.trim()) ? line.slice(0, 12) + name + line.slice(16) : line;
-    });
+    const pdb = matchChlorineAtomNames(result.first, dictionary);
     await molecule.loadToCootFromString(pdb, fileName);
     if (dictionary && Number.isInteger(molecule.molNo) && molecule.molNo >= 0) await molecule.addDict(dictionary);
   }
@@ -763,8 +767,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         const data = source && typeof source.text === 'function' ? await source.text() : source;
         if (isMolfileData(data) && typeof molecule.loadToCootFromFile === 'function') {
           const molfileName = `${name.replace(/\.(?:mol|sdf)$/i, '')}.mol`;
-          if (this.matchChlorineAtomNames && hasMolfileChlorine(data)) {
-            await this.loadChlorinatedCardLigand(molecule, data, molfileName);
+          if (hasMolfileChlorine(data)) {
+            await this.loadChlorinatedLigand(molecule, data, molfileName);
           } else {
             await molecule.loadToCootFromFile(new File([data], molfileName, { type: 'chemical/x-mdl-molfile' }));
           }

@@ -321,7 +321,7 @@ const createMap = (molNo = 2) => ({
   })
 });
 
-const createAdapter = ({ molecule = createMolecule().molecule, map = createMap(), matchChlorineAtomNames } = {}) => {
+const createAdapter = ({ molecule = createMolecule().molecule, map = createMap() } = {}) => {
   const store = createStore();
   const commandCentre = { current: { activeMessages: [], cootCommand: jest.fn() } };
   const canvas = document.createElement('canvas');
@@ -335,8 +335,7 @@ const createAdapter = ({ molecule = createMolecule().molecule, map = createMap()
       instance: { store, commandCentre: commandCentre.current },
       commandCentre,
       glRef,
-      store,
-      matchChlorineAtomNames
+      store
     }),
     canvas,
     commandCentre,
@@ -435,6 +434,44 @@ describe('native bulk ligand loading', () => {
     });
     await adapter.destroy();
     expect(two.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches each bulk ligand PDB to its own chlorine dictionary before publication', async () => {
+    expect.hasAssertions();
+    const { adapter, instance } = batch();
+    const pdb = 'HETATM   11 Cl1  UNL     1      -7.178 -71.862 -18.030  1.00  0.00          CL  ';
+    const dictionaries = ['UNL CL1 Cl CL', 'UNL Cl1 Cl CL'];
+    instance.commandCentre.cootCommandList.mockResolvedValueOnce({
+      data: {
+        resultList: dictionaries.map(second => ({ result: { status: 'Completed', result: { first: pdb, second } } }))
+      }
+    });
+    const sdf =
+      'ligand\n  Fragalysis\n\n  1  0  0  0  0  0            999 V2000\n   -7.1783  -71.8622  -18.0296 Cl\nM  END';
+    const names = ['hit', 'inspiration'];
+    await Promise.all(
+      names.map(name =>
+        adapter.loadObject({ target: { name, OBJECT_TYPE: 'LIGAND', sdf_info: sdf }, bulkLigand: true })
+      )
+    );
+    const [sources] = instance.files.batchLoadLigands.mock.calls[0];
+    const coordinates = await Promise.all(
+      sources.map(
+        ({ file }) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsText(file);
+          })
+      )
+    );
+    expect(coordinates).toStrictEqual([pdb.replace('Cl1', 'CL1'), pdb]);
+    names.forEach((name, i) => {
+      expect(adapter.getObject(name).addDict).toHaveBeenCalledWith(dictionaries[i]);
+      expect(adapter.contactInputs.get(adapter.getObject(name))).toStrictEqual({ sdf });
+    });
+    await adapter.destroy();
   });
 
   it('sends full groups immediately, collects downloads during an active batch, and flushes a partial tail', async () => {
@@ -1070,9 +1107,9 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(molecule.loadToCootFromString).not.toHaveBeenCalled();
   });
 
-  it('matches review-card chlorine names to each molecule dictionary before drawing', async () => {
+  it('matches chlorine names for designs and hits to each molecule dictionary before drawing', async () => {
     expect.hasAssertions();
-    const { adapter, commandCentre } = createAdapter({ matchChlorineAtomNames: true });
+    const { adapter, commandCentre } = createAdapter();
     const sdf = [
       'ligand',
       '  Fragalysis',
@@ -1125,19 +1162,15 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(withoutDictionary.loadToCootFromString).toHaveBeenCalledWith(pdb, 'no-dictionary.mol');
     expect(withoutDictionary.addDict).not.toHaveBeenCalled();
 
-    const main = createAdapter();
-    await main.adapter.loadMolecule(sdf, { name: 'main', fromString: true });
-    expect(main.molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'main.mol' }));
-
-    const control = createAdapter({ matchChlorineAtomNames: true });
+    const control = createAdapter();
     const chlorineInMetadata = sdf.replace(/ Cl\n/g, ' Br\n') + '\n>  <comment>\nCl\n\n$$$$';
     await control.adapter.loadMolecule(chlorineInMetadata, { name: 'control', fromString: true });
     expect(control.molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'control.mol' }));
   });
 
-  it.each(['conversion', 'dictionary'])('cleans up after a review-card chlorine %s failure', async failure => {
+  it.each(['conversion', 'dictionary'])('cleans up after a chlorine %s failure', async failure => {
     expect.hasAssertions();
-    const { adapter, commandCentre, molecule } = createAdapter({ matchChlorineAtomNames: true });
+    const { adapter, commandCentre, molecule } = createAdapter();
     const sdf =
       'ligand\n  Fragalysis\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\n' +
       'M  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 Cl 0 0 0 0 CHG=-1\nM  V30 END ATOM\nM  V30 END CTAB\nM  END';
