@@ -4,6 +4,7 @@ import { DEFAULT_POSE_LIST_SORTING } from '../molecule/utils/poseListData';
 import { useReview } from './ReviewContext';
 import { useReviewScores } from './ReviewScoreContext';
 import { createReviewComparator, reviewMetricOptions, REVIEW_BASE_SORT_OPTIONS } from './reviewOrdering';
+import { resolveReviewMetricId } from './reviewDataModel';
 import { REVIEW_SCORE_SORT_PREFIX } from '../../../constants/reviewSettings';
 import { selectRhsTableState } from './rhsObservationResult';
 import { setUnifiedFilterItem } from '../../../reducers/selection/actions';
@@ -26,7 +27,14 @@ export const useRhsObservationOrdering = () => {
   const categories = useSelector(state => state.apiReducers.categoryList);
   const table = useSelector(selectRhsTableState);
   const columnSorting = Object.values(table.sortings || {}).some(setting => setting?.enabled);
-  const base = useMemo(() => ({ ...DEFAULT_POSE_LIST_SORTING, ...ordering }), [ordering]);
+  const base = useMemo(() => {
+    const settings = { ...DEFAULT_POSE_LIST_SORTING, ...ordering };
+    if (settings.sortOption.startsWith(REVIEW_SCORE_SORT_PREFIX)) {
+      const saved = settings.sortOption.slice(REVIEW_SCORE_SORT_PREFIX.length);
+      settings.sortOption = REVIEW_SCORE_SORT_PREFIX + resolveReviewMetricId(definitions, saved);
+    }
+    return settings;
+  }, [ordering, definitions]);
   const value = useMemo(() => (columnSorting ? { ...base, sortOption: 'TABLE_COLUMNS' } : base), [base, columnSorting]);
   const options = useMemo(() => {
     const result = [

@@ -20,7 +20,9 @@ export const reviewMetricOptions = definitions => {
       ...definition,
       title:
         counts.get(definition.label) > 1
-          ? `${definition.label} (${definition.source.kind}:${definition.source.id}, ${definition.property}, ${definition.dataType})`
+          ? definition.source
+            ? `${definition.label} (${definition.source.kind}:${definition.source.id}, ${definition.property}, ${definition.dataType})`
+            : `${definition.label} (property ${definition.property})`
           : definition.label
     }))
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));

@@ -25,6 +25,37 @@ const metric = (type, name) => {
 };
 
 describe('read-only card score choices', () => {
+  it('shows when more scores are downloading while the available scores can be selected', () => {
+    expect.hasAssertions();
+    const store = legacy_createStore(combineReducers({ selectionReducers }), applyMiddleware(thunk));
+    const wrapper = ({ children }) => (
+      <Provider store={store}>
+        <ThemeProvider theme={getTheme()}>{children}</ThemeProvider>
+      </Provider>
+    );
+    const energy = metric('float', 'Energy');
+    const fit = metric('float', 'Fit');
+    const toolbar = (scoreDefinitions, scoreDataStatus) => (
+      <ReviewScoreToolbar model={{ scoreDefinitions, scoreDataStatus }} cardSizePercent={100} />
+    );
+    const view = render(toolbar([], 'loading'), { wrapper });
+    const selector = () => screen.getByRole('combobox', { name: 'Header score' });
+    expect(selector()).toBeDisabled();
+    expect(selector()).toHaveTextContent('Loading scores…');
+
+    view.rerender(toolbar([energy, fit], 'loading'));
+    expect(screen.getByRole('status')).toHaveTextContent('Downloading more scores…');
+    expect(selector()).toBeEnabled();
+    fireEvent.change(selector(), { target: { value: fit.id } });
+    expect(selector()).toHaveValue(fit.id);
+
+    for (const status of ['error', 'ready']) {
+      view.rerender(toolbar([energy, fit], status));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(selector()).toHaveValue(fit.id);
+    }
+  });
+
   it('offers only float fields, including zero, and handles saved non-float choices as unavailable', () => {
     expect.hasAssertions();
     const number = metric('float', 'Energy');

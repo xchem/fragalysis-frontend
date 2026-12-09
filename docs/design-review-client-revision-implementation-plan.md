@@ -1652,3 +1652,49 @@ NGL-only stage-6 implementation plan below. The ProLIF/backend exclusion remains
 - PASS: documentation checks confirmed stages 1-9, interaction sub-stages 6a-6d, decision D13, valid local links, LF line
   endings, no trailing whitespace and no active native-Moorhen provider stage. `git -c core.safecrlf=false diff --check`
   passed. No application source or dependency changes were made.
+
+### Shared backend score properties across uploads (2026-12-09)
+
+The user requested one Review score and sort choice for each backend `result_property` ID. For these
+properties this replaces the upload-specific choices described in the earlier stages.
+`reviewDataModel.js` groups result rows by property ID and retains each row's upload and result ID.
+Dataset membership still governs which compound-level results apply to an observation. Equal names
+on different property IDs remain distinct. Legacy scores without a backend property ID keep their
+source-specific keys. Conflicting values for one observation remain unavailable for sorting.
+
+Header selections, card overrides and RHS sort settings accept the shared property key. A saved
+upload-specific choice resolves to the shared key when its corresponding result source is present.
+
+- **PASS, live Django Preview.** On Flavi_NS5_RdRp, `moc_combo` appeared once in the header score
+  and sort selectors, and once in each of three sampled card selectors. Selected both sort directions
+  in the Review panel. Compared all 1,136 entries supplied to the displayed grid against the two
+  source SDFs in each direction. Every design appeared once with its supplied score, including
+  1,000 Mocassin and 136 Knitwork designs. Ascending scores ran from 0.236 to 0.937 and descending
+  scores from 0.937 to 0.236.
+- **PASS, focused tests.** The Review model, ordering, score row, shared filters and saved settings
+  suites passed all 44 tests, including restoration of upload-specific header, card and sort choices.
+- **PASS, full suite.** `corepack yarn test:ci --silent` passed all 1,029 tests in 140 suites.
+- **PASS, build and lint.** The isolated production build and Django bundle-stats validation passed.
+  All 262 Moorhen assets verified. Webpack reported its two size warnings. Targeted ESLint passed.
+
+**Manual check for user acceptance.** Open Design Review for Flavi_NS5_RdRp, choose `moc_combo`
+under both Select score and Sort by, then toggle Ascending. Confirm cards from both uploads appear
+in the shared score order. User acceptance is pending.
+
+### Score download feedback (2026-12-09)
+
+Design Review shows “Downloading more scores…” beside Select score while choices are available and
+the download is still running. The toolbar reads the score loader's existing status. Users can
+select a downloaded score immediately and keep that selection when the download finishes.
+
+- **PASS, live Preview.** Delayed one score request in an isolated browser. Selected `moc_combo`
+  while the message was visible. After releasing the request and allowing the download to finish,
+  the message disappeared, the selection persisted, and score sorting became available.
+- **PASS, automated.** All 11 tests in `ReviewScoreRow`, `useRhsReviewData` and `reviewDataApi`
+  passed, including partial downloads, successful completion and removal of the loading message
+  on error. Targeted ESLint passed.
+- **PASS, build.** The isolated production build and Django bundle-stats validation passed. All 262
+  Moorhen assets verified. Webpack reported its two size warnings.
+
+**Manual check for user acceptance.** Open Design Review during a score download and choose an
+available score. Confirm the message clears when loading finishes. User acceptance is pending.

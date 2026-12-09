@@ -15,6 +15,15 @@ export const normalizeReviewMetricId = value => {
   if (typeof value !== 'string') return null;
   try {
     const parts = JSON.parse(value);
+    if (
+      Array.isArray(parts) &&
+      parts.length === 2 &&
+      parts[0] === 'result-property' &&
+      typeof parts[1] === 'string' &&
+      parts[1].length > 0
+    ) {
+      return JSON.stringify(parts);
+    }
     return Array.isArray(parts) &&
       parts.length === 5 &&
       ['computed-set', 'result-upload', 'dataset', 'target'].includes(parts[0]) &&
