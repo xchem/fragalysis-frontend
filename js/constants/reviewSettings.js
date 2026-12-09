@@ -46,7 +46,9 @@ export const normalizeReviewScoreDisplay = value => ({
   )
 });
 const normalizeSort = (value, side) => {
-  if (sorts.includes(value) || (side === 'rhs' && value === 'MOLECULAR_WEIGHT')) return value;
+  if (sorts.includes(value) || (side === 'rhs' && ['MOLECULAR_WEIGHT', 'ORIGINAL_FILENAME'].includes(value))) {
+    return value;
+  }
   if (side === 'rhs' && typeof value === 'string' && value.startsWith(REVIEW_SCORE_SORT_PREFIX)) {
     const metric = normalizeReviewMetricId(value.slice(REVIEW_SCORE_SORT_PREFIX.length));
     if (metric) return REVIEW_SCORE_SORT_PREFIX + metric;

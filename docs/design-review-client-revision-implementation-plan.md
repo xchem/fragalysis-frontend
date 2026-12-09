@@ -1698,3 +1698,25 @@ select a downloaded score immediately and keep that selection when the download 
 
 **Manual check for user acceptance.** Open Design Review during a score download and choose an
 available score. Confirm the message clears when loading finishes. User acceptance is pending.
+
+### Sort designs by original filename (2026-12-09)
+
+The user confirmed that **Original filename** means the uploaded SDF filename. Design Review and
+the Design navigator share this choice under **Sort by**. The filename comes from the computed
+set’s existing `submitted_sdf` field. `reviewOrdering.js` uses each design’s dataset memberships
+and compares the decoded filenames in natural order, so `Run 2.sdf` precedes `Run 10.sdf`.
+
+Within each file, cards follow pose name and then observation ID. Designs with no known filename
+come last in either direction. A design in multiple uploads appears once under its first filename
+in ascending order. `reviewSettings.js` preserves the filename sort and direction in saved RHS settings.
+
+- **PASS, live Preview.** On Flavi_NS5_RdRp, selected Original filename and toggled Ascending in
+  Chrome. Compared all 1,136 grid entries against membership from the local compound-sets API
+  in both directions. Ascending placed the 136 Knitwork designs first, starting at v547a.
+  Descending placed the other 1,000 designs first, starting at v1a.
+- **PASS, automated.** The `reviewOrdering`, `RhsSharedFilters` and `reviewSettings` Jest suites
+  passed all 36 tests. Cases include shared uploads, missing filenames, both directions and snapshot
+  restoration. Targeted ESLint passed. The isolated production build and Django bundle-stats check
+  passed with the two existing size warnings. All 262 Moorhen assets verified.
+- **NOT RUN, user acceptance.** Open Design Review, choose **Show all**, select **Original filename**
+  and toggle **Ascending** to reverse the file groups.

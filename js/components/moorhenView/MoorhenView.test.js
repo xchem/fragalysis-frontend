@@ -188,6 +188,7 @@ describe('embedded Moorhen viewport', () => {
     try {
       view = render(ui(false));
       await act(async () => {});
+      expect(view.getByRole('status')).toHaveTextContent('Starting Moorhen runtimes...');
       // ReviewWorkspace observes its dock before Moorhen finishes initializing.
       expect(observers).toHaveLength(1);
       expect(getComputedStyle(document.getElementById('major_view')).backgroundColor).toBe('rgb(255, 255, 255)');
@@ -229,6 +230,7 @@ describe('embedded Moorhen viewport', () => {
       expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('0');
       await act(async () => flushFrames());
       expect(getComputedStyle(canvas.closest('.fragalysis-moorhen-host')).opacity).toBe('1');
+      expect(view.getByRole('status')).toHaveTextContent('32-bit Moorhen');
       await act(async () => appStore.dispatch({ type: 'SNAPSHOT_LOAD_STARTED', state: initialState }));
 
       fireEvent.click(view.getByRole('button', { name: 'Review' }));
@@ -339,7 +341,8 @@ describe('embedded Moorhen viewport', () => {
         </Provider>
       );
       await act(async () => {});
-      expect(view.getByRole('status')).toHaveTextContent('Moorhen ready');
+      expect(document.getElementById('major_view')).toHaveAttribute('data-moorhen-adapter-status', 'ready');
+      expect(view.queryByRole('status')).not.toBeInTheDocument();
       expect(document.getElementById('major_view').getAttribute('data-coot-runtime-bits')).toBe(expectedBits);
       expect(view.queryByText(/32-bit Moorhen/)).toBeNull();
     } finally {

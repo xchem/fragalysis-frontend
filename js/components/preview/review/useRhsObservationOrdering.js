@@ -3,7 +3,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import { DEFAULT_POSE_LIST_SORTING } from '../molecule/utils/poseListData';
 import { useReview } from './ReviewContext';
 import { useReviewScores } from './ReviewScoreContext';
-import { createReviewComparator, reviewMetricOptions, REVIEW_BASE_SORT_OPTIONS } from './reviewOrdering';
+import {
+  createReviewComparator,
+  reviewMetricOptions,
+  REVIEW_BASE_SORT_OPTIONS,
+  selectOriginalFilenames
+} from './reviewOrdering';
 import { resolveReviewMetricId } from './reviewDataModel';
 import { REVIEW_SCORE_SORT_PREFIX } from '../../../constants/reviewSettings';
 import { selectRhsTableState } from './rhsObservationResult';
@@ -35,6 +40,9 @@ export const useRhsObservationOrdering = () => {
     }
     return settings;
   }, [ordering, definitions]);
+  const originalFilenames = useSelector(state =>
+    base.sortOption === 'ORIGINAL_FILENAME' ? selectOriginalFilenames(state) : undefined
+  );
   const value = useMemo(() => (columnSorting ? { ...base, sortOption: 'TABLE_COLUMNS' } : base), [base, columnSorting]);
   const options = useMemo(() => {
     const result = [
@@ -66,8 +74,14 @@ export const useRhsObservationOrdering = () => {
   );
   const compare = useMemo(
     () =>
-      createReviewComparator(base, tags, categories, { byId, scoreDefinitions: sortableDefinitions }, molecularWeights),
-    [base, tags, categories, byId, sortableDefinitions, molecularWeights]
+      createReviewComparator(
+        base,
+        tags,
+        categories,
+        { byId, scoreDefinitions: sortableDefinitions, originalFilenames },
+        molecularWeights
+      ),
+    [base, tags, categories, byId, sortableDefinitions, originalFilenames, molecularWeights]
   );
   return useMemo(() => (enabled ? { value, onChange, compare, options, columnSorting } : undefined), [
     enabled,

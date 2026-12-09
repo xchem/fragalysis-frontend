@@ -379,8 +379,23 @@ and command history. A failed or unrecognized reply leaves the architecture unkn
   These checks did not attempt to exhaust it.
 
 **Manual check.** In an incognito session, block only `*/moorhen64.wasm` in DevTools request blocking and reload
-the public target. Check the warning above “Moorhen ready” and rotate the scene. Clear the block and reload on
-a memory64-capable browser to confirm the normal 64-bit session.
+the public target. Once the scene appears, check that the 32-bit warning is still visible in the lower-left
+corner and rotate the scene. Clear the block and reload on a memory64-capable browser. The startup badge
+should disappear once the scene appears.
+
+### Preview startup badge, 9 December 2026
+
+The main Preview now removes its startup badge when the adapter is ready and the initial scene is visible.
+Startup errors and the 32-bit memory warning still appear. The viewer host exposes the adapter state through
+`data-moorhen-adapter-status` after the badge disappears.
+
+- **PASS, automated.** All six tests in `MoorhenView.test.js` passed, including startup failure, deferred
+  presentation and the 32-bit warning after scene reveal. Targeted ESLint passed. The isolated production build
+  and Django stats check passed with the two existing bundle-size warnings. All 262 Moorhen assets verified.
+- **PASS, local Chrome.** On Flavi_NS5_RdRp/lb18145-1, the 64-bit Preview showed “Starting Moorhen runtimes...”
+  followed by “Preparing view...”. The canvas was present with no status badge after the scene became visible.
+  The first visit encountered aborted tag and snapshot requests. A fresh visit completed the transition.
+- **NOT RUN, user acceptance.** Reload the target and watch the lower-left corner from startup until the scene appears.
 
 ## Deployed anonymous Preview and Design Review, 8 December 2026
 

@@ -1,4 +1,4 @@
-import { createReviewComparator, reviewMetricOptions } from './reviewOrdering';
+import { createReviewComparator, reviewMetricOptions, selectOriginalFilenames } from './reviewOrdering';
 import { getReviewMetricId } from './reviewDataModel';
 import { REVIEW_SCORE_SORT_PREFIX } from '../../../constants/reviewSettings';
 
@@ -54,7 +54,28 @@ const ordered = (input, ascending, weights) =>
     )
     .map(item => item.id);
 
-describe('shared Review numeric ordering', () => {
+describe('shared Review ordering', () => {
+  it('groups designs by uploaded SDF basename in both directions and keeps missing files last', () => {
+    expect.hasAssertions();
+    const datasets = [
+      { id: 1, title: 'Method A', submitted_sdf: '/media/a/Run%2010.sdf?download=1' },
+      { id: 2, title: 'Method B', submitted_sdf: 'https://example.test/media/z/Run%202.sdf' },
+      { id: 3, submitted_sdf: 'Run 10.sdf' },
+      { id: 4, title: 'Missing file' }
+    ];
+    const moleculeLists = { 1: [1, 4], 2: [{ id: 4 }, 2], 3: [3], 4: [5] };
+    const originalFilenames = selectOriginalFilenames({ datasetsReducers: { datasets, moleculeLists } });
+    expect(originalFilenames.get('4')).toBe('Run 2.sdf');
+    const poses = [6, 5, 4, 3, 2, 1].map(pose);
+    const model = { originalFilenames, scoreDefinitions: [] };
+    const order = ascending => {
+      const compare = createReviewComparator({ sortOption: 'ORIGINAL_FILENAME', ascending }, [], [], model);
+      return [...poses].sort(compare).map(row => row.id);
+    };
+    expect(order(true)).toStrictEqual([2, 4, 1, 3, 5, 6]);
+    expect(order(false)).toStrictEqual([1, 3, 2, 4, 5, 6]);
+  });
+
   it('sorts negative and zero values numerically, keeps missing/invalid last both ways and resolves ties by label/ID', () => {
     expect.hasAssertions();
     const input = fixture();

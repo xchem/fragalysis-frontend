@@ -28,6 +28,20 @@ const configure = state =>
   });
 
 describe('review snapshot settings', () => {
+  it('restores original filename ordering for designs', () => {
+    expect.hasAssertions();
+    const ordering = { sortOption: 'ORIGINAL_FILENAME', ascending: false };
+    const state = rootReducer(undefined, {
+      type: SET_REVIEW_SETTINGS,
+      settings: { orderingBySide: { lhs: ordering, rhs: ordering } }
+    });
+    const restored = rootReducer(undefined, setEntireState(createSnapshotStateForSaving(state)));
+    expect(restored.selectionReducers.review.orderingBySide).toStrictEqual({
+      lhs: { sortOption: 'POSE_NAME', ascending: false },
+      rhs: ordering
+    });
+  });
+
   it('whitelists card settings before cloning, deduplicates map IDs and drops unusable cameras', () => {
     expect.hasAssertions();
     const native = {};
