@@ -219,11 +219,81 @@ const useStyles = makeStyles(theme => ({
   }
 }));
 
-const HeaderControlCell = ({ children }) => (
+const HeaderControlCell = ({ children, resizeLabel }) => (
   <TableCell style={{ width: '2px', padding: '0px', margin: '0px' }}>
-    <div style={{ display: 'flex' }}>{children}</div>
+    <div style={{ display: 'flex' }}>
+      {children}
+      <div
+        role={resizeLabel ? 'separator' : undefined}
+        aria-label={resizeLabel}
+        aria-orientation={resizeLabel ? 'vertical' : undefined}
+        style={{
+          cursor: 'col-resize',
+          flex: '0 0 4px',
+          height: 21,
+          backgroundColor: '#cccccc',
+          borderRadius: 3,
+          touchAction: 'none'
+        }}
+      />
+    </div>
   </TableCell>
 );
+
+const TargetTable = ({ className, children }) => {
+  const drag = useRef(null);
+  const [widths, setWidths] = useState(null);
+
+  const startResize = event => {
+    if (event.button !== 0 || drag.current || !event.target.matches('th [role="separator"]')) return;
+    const control = event.target.closest('th');
+    // The sort button and divider share the header cell immediately after the data column.
+    drag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      index: control.cellIndex - 1,
+      widths: Array.from(control.parentElement.cells, cell => cell.getBoundingClientRect().width)
+    };
+    event.target.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+
+  const resize = event => {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    const next = [...active.widths];
+    next[active.index] = Math.max(48, active.widths[active.index] + event.clientX - active.startX);
+    setWidths(next);
+  };
+
+  const endResize = event => {
+    if (drag.current?.pointerId === event.pointerId) drag.current = null;
+  };
+
+  return (
+    <Table
+      className={className}
+      aria-label="a dense table"
+      style={widths && {
+        tableLayout: 'fixed',
+        width: widths.reduce((sum, width) => sum + width, 0),
+        overflowWrap: 'anywhere'
+      }}
+      onPointerDown={startResize}
+      onPointerMove={resize}
+      onLostPointerCapture={endResize}
+    >
+      {widths && (
+        <colgroup>
+          {widths.map((width, index) => (
+            <col key={index} style={{ width }} />
+          ))}
+        </colgroup>
+      )}
+      {children}
+    </Table>
+  );
+};
 
 export const TargetList = memo(({ list = [], title = 'Target list', authRequired = false, legacy = false }) => {
   const classes = useStyles();
@@ -343,42 +413,6 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
   const [checkedTargetAccessString, setCheckedTargetAccessString] = useState(true);
 
   const [page, setPage] = useState(0);
-  const [isResizing, setIsResizing] = useState(false);
-  const [isResizingTargetAccessString, setIsResizingTargetAccessString] = useState(false);
-  const [isResizingInitDate, setIsResizingInitDate] = useState(false);
-  const [isResizingSGC, setIsResizingSGC] = useState(false);
-  const [isResizingForColumns, setIsResizingForColumns] = useState({
-    target: false,
-    tas: false,
-    initDate: false,
-    lastUpdatedDate: false,
-    dataVersion: false,
-    shortName: false,
-    longName: false,
-    organism: false,
-    externalURL: false
-  });
-  const updateIsResizingForColumn = (column, isResizing) => {
-    setIsResizingForColumns({
-      ...isResizingForColumns,
-      [column]: isResizing
-    });
-  };
-  const [panelWidthForColumns, setPanelWidthForColumns] = useState({
-    target: 110,
-    tas: 110,
-    initDate: 90,
-    lastUpdatedDate: 90,
-    dataVersion: 90,
-    shortName: 110,
-    longName: 110,
-    organism: 110,
-    externalURL: 110
-  });
-  const [panelWidth, setPanelWidth] = useState(110);
-  const [panelWidthForTargetAccessString, setPanelWidthForTargetAccessString] = useState(140);
-  const [panelWidthForInitDate, setPanelWidthForInitDate] = useState(90);
-  const [panelWidthForSGC, setPanelWidthForSGC] = useState(130);
 
   const [sortSwitch, setSortSwitch] = useState(21);
   const [sortDialogAnchorEl, setSortDialogAnchorEl] = useState(null);
@@ -829,124 +863,6 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
     updateFilter(property, 'order', newFilter[property].order === 1 ? -1 : newFilter[property].order === -1 ? 0 : 1);
   };
 
-  // START RESIZER FOR TARGET COLUMN
-  const handleMouseDown = () => {
-    setIsResizing(true);
-  };
-
-  const handleMouseMove = useCallback(
-    e => {
-      if (!isResizing) return;
-      const deltaX = e.clientX - 20;
-      setPanelWidth(deltaX);
-    },
-    [isResizing]
-  );
-
-  const handleMouseUp = useCallback(() => {
-    setIsResizing(false);
-    window.removeEventListener('mousemove', handleMouseMove);
-    window.removeEventListener('mouseup', handleMouseUp);
-  }, [handleMouseMove]);
-
-  useEffect(() => {
-    if (isResizing) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
-    } else {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    }
-  }, [isResizing, handleMouseMove, handleMouseUp]);
-  // END RESIZER FOR TARGET COLUMN
-
-  // START RESIZER FOR TARGET ACCESS STRING COLUMN
-  const handleMouseDownResizerTargetAccessString = () => {
-    setIsResizingTargetAccessString(true);
-    panelWidth !== undefined ? setPanelWidth(panelWidth) : setPanelWidth(130);
-  };
-
-  const handleMouseMoveTargetAccessString = useCallback(
-    e => {
-      if (!isResizingTargetAccessString) return;
-      const deltaX = e.clientX - 140;
-      setPanelWidthForTargetAccessString(deltaX);
-    },
-    [isResizingTargetAccessString]
-  );
-
-  const handleMouseUpTargetAccessString = useCallback(() => {
-    setIsResizingTargetAccessString(false);
-    window.removeEventListener('mousemove', handleMouseMoveTargetAccessString);
-    window.removeEventListener('mouseup', handleMouseUpTargetAccessString);
-  }, [handleMouseMoveTargetAccessString]);
-
-  useEffect(() => {
-    if (isResizingTargetAccessString) {
-      window.addEventListener('mousemove', handleMouseMoveTargetAccessString);
-      window.addEventListener('mouseup', handleMouseUpTargetAccessString);
-    } else {
-      window.removeEventListener('mousemove', handleMouseMoveTargetAccessString);
-      window.removeEventListener('mouseup', handleMouseUpTargetAccessString);
-    }
-  }, [isResizingTargetAccessString, handleMouseMoveTargetAccessString, handleMouseUpTargetAccessString]);
-  // END RESIZER FOR TARGET ACCESS STRING COLUMN
-
-  const handleMouseDownResizer = column => {
-    updateIsResizingForColumn(column, true);
-    //panelWidth !== undefined ? setPanelWidth(panelWidth) : setPanelWidth(130);
-  };
-
-  // START RESIZER FOR INIT DATE COLUMN
-  const handleMouseDownResizerInitDate = () => {
-    setIsResizingInitDate(true);
-    //panelWidth !== undefined ? setPanelWidth(panelWidth) : setPanelWidth(130);
-  };
-
-  const handleMouseMoveInitDate = e => {
-    if (!isResizingInitDate) return;
-    const deltaX = e.clientX - 240;
-    setPanelWidthForInitDate(deltaX);
-  };
-
-  const handleMouseUpInitDate = () => {
-    setIsResizingInitDate(false);
-    window.removeEventListener('mousemove', handleMouseMoveInitDate);
-    window.removeEventListener('mouseup', handleMouseUpInitDate);
-  };
-
-  useEffect(() => {
-    if (isResizingInitDate) {
-      window.addEventListener('mousemove', handleMouseMoveInitDate);
-      window.addEventListener('mouseup', handleMouseUpInitDate);
-    } else {
-      window.removeEventListener('mousemove', handleMouseMoveInitDate);
-      window.removeEventListener('mouseup', handleMouseUpInitDate);
-    }
-  }, [isResizingInitDate]);
-  const handleMouseMoveSGC = e => {
-    if (!isResizingSGC) return;
-    const deltaX = e.clientX - 333;
-    setPanelWidthForSGC(deltaX);
-  };
-
-  const handleMouseUpSGC = () => {
-    setIsResizingSGC(false);
-    window.removeEventListener('mousemove', handleMouseMoveSGC);
-    window.removeEventListener('mouseup', handleMouseUpSGC);
-  };
-
-  useEffect(() => {
-    if (isResizingSGC) {
-      window.addEventListener('mousemove', handleMouseMoveSGC);
-      window.addEventListener('mouseup', handleMouseUpSGC);
-    } else {
-      window.removeEventListener('mousemove', handleMouseMoveSGC);
-      window.removeEventListener('mouseup', handleMouseUpSGC);
-    }
-  }, [isResizingSGC]);
-  // END RESIZER FOR SGC COLUMN
-
   const needsAuthentication = authRequired && DJANGO_CONTEXT['authenticated'] === false;
 
   useEffect(() => {
@@ -1048,13 +964,10 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
           ]
         }
       >
-        <Table className={classes.table} aria-label="a dense table">
+        <TargetTable className={classes.table}>
           <TableHead>
             <TableRow>
-              <TableCell
-                className={classes.tableHeader}
-                // style={{ width: panelWidthForColumns.target, padding: '0px' }}
-              >
+              <TableCell className={classes.tableHeader}>
                 <RichTooltip path="includeTargetName">
                   <Typography variant="inherit">
                     <input
@@ -1067,7 +980,7 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                   </Typography>
                 </RichTooltip>
               </TableCell>
-              <HeaderControlCell>
+              <HeaderControlCell resizeLabel={legacy ? undefined : 'Resize Target column'}>
                 <div>
                   <IconButton
                     style={{ padding: '0px', paddingRight: '5px' }}
@@ -1084,23 +997,9 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                     </RichTooltip>
                   </IconButton>
                 </div>
-                <div
-                  style={{
-                    cursor: 'col-resize',
-                    width: 4,
-                    height: '21px',
-                    backgroundColor: '#cccccc',
-                    borderRadius: '3px'
-                  }}
-                  onMouseDown={handleMouseDown}
-                ></div>
               </HeaderControlCell>
               {legacy === false && [
-                <TableCell
-                  key={20}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.tas, padding: '0px' }}
-                >
+                <TableCell key={20} className={classes.tableHeader}>
                   <RichTooltip path="includeTAS">
                     <Typography variant="inherit">
                       <input
@@ -1113,7 +1012,7 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                     </Typography>
                   </RichTooltip>
                 </TableCell>,
-                <HeaderControlCell key={21}>
+                <HeaderControlCell key={21} resizeLabel="Resize TAS column">
                   <div>
                     <IconButton style={{ padding: '0px', paddingRight: '5px' }} onClick={() => handleHeaderSort('tas')}>
                       <RichTooltip path="sort" className={classes.sortButton}>
@@ -1127,26 +1026,12 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={handleMouseDownResizerTargetAccessString}
-                  ></div>
                 </HeaderControlCell>,
 
-                <TableCell
-                  key={22}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.initDate, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={22} className={classes.tableHeader}>
                   {newFilter.initDate.title}
                 </TableCell>,
-                <HeaderControlCell key={23}>
+                <HeaderControlCell key={23} resizeLabel="Resize Init date column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1163,25 +1048,11 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={handleMouseDownResizerInitDate}
-                  ></div>
                 </HeaderControlCell>,
-                <TableCell
-                  key={'1'}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.lastUpdatedDate, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={'1'} className={classes.tableHeader}>
                   {newFilter.lastUpdatedDate.title}
                 </TableCell>,
-                <HeaderControlCell key={'2'}>
+                <HeaderControlCell key={'2'} resizeLabel="Resize Last updated column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1198,26 +1069,12 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={() => handleMouseDown('lastUpdatedDate')}
-                  ></div>
                 </HeaderControlCell>,
 
-                <TableCell
-                  key={'3'}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.shortName, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={'3'} className={classes.tableHeader}>
                   {newFilter.shortName.title}
                 </TableCell>,
-                <HeaderControlCell key={'4'}>
+                <HeaderControlCell key={'4'} resizeLabel="Resize Short name column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1234,25 +1091,11 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={() => handleMouseDownResizer('shortName')}
-                  ></div>
                 </HeaderControlCell>,
-                <TableCell
-                  key={'5'}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.longName, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={'5'} className={classes.tableHeader}>
                   {newFilter.longName.title}
                 </TableCell>,
-                <HeaderControlCell key={'6'}>
+                <HeaderControlCell key={'6'} resizeLabel="Resize Long name column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1269,25 +1112,11 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={() => handleMouseDownResizer('longName')}
-                  ></div>
                 </HeaderControlCell>,
-                <TableCell
-                  key={'7'}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.organism, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={'7'} className={classes.tableHeader}>
                   {newFilter.organism.title}
                 </TableCell>,
-                <HeaderControlCell key={'8'}>
+                <HeaderControlCell key={'8'} resizeLabel="Resize Organism column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1304,26 +1133,12 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={() => handleMouseDownResizer('organism')}
-                  ></div>
                 </HeaderControlCell>,
 
-                <TableCell
-                  key={'9'}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.externalURL, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={'9'} className={classes.tableHeader}>
                   External URL
                 </TableCell>,
-                <HeaderControlCell key={'10'}>
+                <HeaderControlCell key={'10'} resizeLabel="Resize External URL column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1340,26 +1155,12 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={() => handleMouseDownResizer('externalURL')}
-                  ></div>
                 </HeaderControlCell>,
 
-                <TableCell
-                  key={'11'}
-                  className={classes.tableHeader}
-                  // style={{ width: panelWidthForColumns.externalURL, padding: '0px', paddingLeft: '5px', verticalAlign: 'center' }}
-                >
+                <TableCell key={'11'} className={classes.tableHeader}>
                   Data version
                 </TableCell>,
-                <HeaderControlCell key={'12'}>
+                <HeaderControlCell key={'12'} resizeLabel="Resize Data version column">
                   <div className={classes.arrowsWrapper}>
                     <IconButton
                       style={{ padding: '0px', verticalAlign: 'center' }}
@@ -1376,16 +1177,6 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
                       </RichTooltip>
                     </IconButton>
                   </div>
-                  <div
-                    style={{
-                      cursor: 'col-resize',
-                      width: 4,
-                      height: '21px',
-                      backgroundColor: '#cccccc',
-                      borderRadius: '3px'
-                    }}
-                    onMouseDown={() => handleMouseDownResizer('dataVersion')}
-                  ></div>
                 </HeaderControlCell>
               ]}
 
@@ -1420,7 +1211,7 @@ export const TargetList = memo(({ list = [], title = 'Target list', authRequired
               />
             </TableRow>
           </TableFooter>
-        </Table>
+        </TargetTable>
         {filterDialogOpen && (
           <TooltipPathProvider path="sortFilterDialog">
             <TargetListSortFilterDialog
