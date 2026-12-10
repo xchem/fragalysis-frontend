@@ -1,5 +1,6 @@
 import { MoorhenViewerAdapter } from './MoorhenViewerAdapter';
 import { MOORHEN_LIGAND_BATCH_SIZE as batchSize } from '../config/viewer';
+import { NGL_VIEW_DEFAULT_VALUES } from '../components/nglView/constants';
 import { asViewerAdapter } from './viewerAdapterFactory';
 import { getMoorhenLigandFocus } from './moorhenAdapterUtils';
 import { copyRepresentationSettingsList } from './representationState';
@@ -24,6 +25,7 @@ import {
   removeVector,
   setClipStart,
   setClipEnd,
+  setDoClip,
   setFogStart,
   setFogEnd,
   setHeight,
@@ -94,6 +96,7 @@ jest.mock('moorhen/react-lib', () => {
     setSpecularPower: action('moorhen/setSpecularPower'),
     setClipEnd: action('moorhen/setClipEnd'),
     setClipStart: action('moorhen/setClipStart'),
+    setDoClip: action('moorhen/setDoClip'),
     setContourLevel: action('moorhen/setContourLevel'),
     setFogEnd: action('moorhen/setFogEnd'),
     setFogStart: action('moorhen/setFogStart'),
@@ -531,6 +534,27 @@ describe('native bulk ligand loading', () => {
 });
 
 describe('moorhen scene settings', () => {
+  it('enables native clipping for the initial planes and for edits to either plane', async () => {
+    expect.hasAssertions();
+    const { adapter, store } = createAdapter();
+    // The beta's General scene starts with the renderer's clipping switch off.
+    store.state.sceneSettings.doClip = false;
+    try {
+      adapter.setParameters(NGL_VIEW_DEFAULT_VALUES);
+      expect(store.dispatch).toHaveBeenCalledWith(setDoClip(true));
+      for (const edit of [{ clipNear: 65 }, { clipFar: 70 }]) {
+        store.dispatch.mockClear();
+        adapter.setParameters(edit);
+        expect(store.dispatch).toHaveBeenCalledWith(setDoClip(true));
+      }
+      store.dispatch.mockClear();
+      adapter.setParameters({ clipNear: 65, clipFar: 70, fogFar: 90 });
+      expect(store.dispatch).not.toHaveBeenCalledWith(setDoClip(true));
+    } finally {
+      await adapter.destroy();
+    }
+  });
+
   it('drains a native background redraw before deleting its molecule and skips callbacks queued after disposal starts', async () => {
     expect.hasAssertions();
     const molecule = createMolecule().molecule;

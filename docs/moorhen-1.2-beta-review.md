@@ -664,3 +664,32 @@ the viewer queues a render.
 **Manual check for user acceptance.** Search the Design Navigator for `v23b`. Toggle P and C and inspect
 the Network requests for the `3vws_A_1004` files ending in `_delig.pdb` and `_delig-desolv.pdb`,
 respectively. Toggle C off and confirm P stays visible.
+
+### Preview Clip Near and Clip Far (2026-12-10)
+
+Moorhen 1.2 beta's General scene starts with `doClip: false`. Before the fix, moving either
+Fragalysis slider changed the plane positions while the renderer continued drawing the entire
+ligand. `MoorhenViewerAdapter.setParameters` now enables native clipping when it applies the
+initial clipping settings or receives a changed clip value. A fog or background edit alone
+preserves the native clipping switch. Saved snapshots continue to use the existing percentages.
+
+- **PASS, regression test.** The new adapter case failed before the fix and passed afterward.
+  It exercises initial defaults, independent near and far edits, and a fog edit with both clip
+  values held constant. The adapter, range, host and viewer-boundary suites passed all 95 tests.
+- **PASS, live Chrome.** On the local Django Preview for Flavi_NS5_RdRp, hit `3vws-a`, the
+  focused ligand stayed visible at both clipping extremes before the fix. After reload, moving
+  Clip Near from 0 to 50 cut through the ligand from the front, and 100 hid it. With Clip Near
+  at 0, moving Clip Far from 100 to 50 cut through the opposite side, and 0 hid the ligand.
+  Restoring 0 near and 100 far displayed the full ligand again. Also exercised rotation,
+  opening and closing Designs, the hit sidechain toggle and the `v6a` design ligand toggle.
+  The local stack displayed its service-status warning and Moorhen's UNL dictionary warning.
+- **PASS, automated.** `corepack yarn test --maxWorkers=3 --silent --testTimeout=30000`
+  passed 1,036 tests in 140 suites. `corepack yarn build` passed in an isolated copy, including
+  Django bundle-stats validation, with the two existing size warnings. `corepack yarn
+  verify:moorhen-assets` verified all 262 assets.
+- **NOT RUN, live snapshot round trip or switch.** The local anonymous session had zero saved
+  snapshots. User acceptance is pending.
+
+**Manual check for user acceptance.** Reload Preview and open Settings on a visible ligand.
+Start at Clip Near 0 and Clip Far 100. Move each slider separately toward 50, then back.
+Check that each plane removes a different side and that the full ligand returns.

@@ -26,6 +26,7 @@ import {
   setContourLevel,
   setDefaultBondSmoothness,
   setDiffuse,
+  setDoClip,
   setFogEnd,
   setFogStart,
   setHeight,
@@ -1940,22 +1941,23 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         renderer.drawScene?.();
       }
     }
-    let rangesChanged = false;
-    ['clipNear', 'clipFar', 'clipDist', 'fogNear', 'fogFar'].forEach(key => {
+    const changedRanges = ['clipNear', 'clipFar', 'clipDist', 'fogNear', 'fogFar'].filter(key => {
       const value = parameters[key];
-      if (value == null || value === '' || !Number.isFinite(Number(value))) return;
-      if (!this.sceneParameters) {
-        this.sceneParameters = { ...NGL_VIEW_DEFAULT_VALUES };
-        rangesChanged = true;
-      }
-      if (this.sceneParameters[key] === Number(value)) return;
-      this.sceneParameters[key] = Number(value);
-      rangesChanged = true;
+      if (value == null || value === '' || !Number.isFinite(Number(value))) return false;
+      return this.sceneParameters?.[key] !== Number(value);
     });
-    if (rangesChanged) {
+    if (changedRanges.length) {
+      this.sceneParameters ??= { ...NGL_VIEW_DEFAULT_VALUES };
+      changedRanges.forEach(key => {
+        this.sceneParameters[key] = Number(parameters[key]);
+      });
       this.installSceneSettingsGuard();
       this.store.dispatch(setAutoClip(false));
       this.store.dispatch(setAutoFog(false));
+      // Moorhen's General scene disables clipping independently of the plane positions.
+      if (changedRanges.some(key => key.startsWith('clip')) && this.store.getState().sceneSettings.doClip === false) {
+        this.store.dispatch(setDoClip(true));
+      }
       this.applySceneRanges(true);
       this.glRef.current?.drawScene?.();
     }
