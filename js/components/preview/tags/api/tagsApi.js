@@ -123,19 +123,18 @@ export const createNewDownloadTag = async tag => {
     .catch(err => console.log(err));
 };
 
-export const updateExistingTag = async (tag, tagId) => {
-  const jsonString = JSON.stringify(tag);
-  let url = `${base_url}/api/siteobservation_tag/${tagId}/`;
-  return api({
-    url: url,
-    method: METHOD.PUT,
-    data: jsonString
-  })
-    .then(resp => {
-      return resp.data;
-    })
-    .catch(err => console.log(err));
+// Grid saves need the original rejection, including its HTTP status.
+export const writeTag = async (method, tag, tagId) => {
+  const suffix = tagId == null ? '' : tagId + '/';
+  const response = await api({
+    url: `${base_url}/api/siteobservation_tag/${suffix}`,
+    method,
+    data: JSON.stringify(tag)
+  });
+  return response.data;
 };
+
+export const updateExistingTag = (tag, tagId) => writeTag(METHOD.PUT, tag, tagId).catch(err => console.log(err));
 
 export const getTagByName = async tagName => {
   let url = `${base_url}/api/siteobservation_tag/?tag=${tagName}`;
@@ -146,16 +145,4 @@ export const getTagByName = async tagName => {
   });
 };
 
-export const deleteExistingTag = async (tag, tagId) => {
-  const jsonString = JSON.stringify(tag);
-  let url = `${base_url}/api/siteobservation_tag/${tagId}/`;
-  return api({
-    url: url,
-    method: METHOD.DELETE,
-    data: jsonString
-  })
-    .then(resp => {
-      return resp.data;
-    })
-    .catch(err => console.log(err));
-};
+export const deleteExistingTag = (tag, tagId) => writeTag(METHOD.DELETE, tag, tagId).catch(err => console.log(err));

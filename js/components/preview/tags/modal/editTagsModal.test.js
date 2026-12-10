@@ -1,0 +1,230 @@
+import React from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { Provider } from 'react-redux';
+import { applyMiddleware, legacy_createStore } from 'redux';
+import { thunk } from 'redux-thunk';
+import { rootReducer } from '../../../../reducers/rootReducer';
+import { setTagList } from '../../../../reducers/api/actions';
+import { getTheme } from '../../../../theme';
+import { ThemeProvider } from '../../../../ui/styles';
+import { api } from '../../../../utils/api';
+import { DJANGO_CONTEXT } from '../../../../utils/djangoContext';
+import { LoadingContext } from '../../../loading';
+import { TagDetailsLHS } from '../details/tagDetailsLHS';
+import { TagDetailsRHS } from '../details/tagDetailsRHS';
+
+jest.mock('../../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 2 } }));
+jest.mock('../../../../utils/api', () => ({ ...jest.requireActual('../../../../utils/api'), api: jest.fn() }));
+jest.mock('../../../tooltip/RichTooltip', () => ({ children }) => children);
+jest.mock('../details/tagDetailRow', () => () => null);
+jest.mock('../details/tagGridRows', () => () => null);
+
+const tags = [
+  { id: 1, tag: 'Site 10', category: 1, site_observations: [4, 5], tag_prefix: 'A', upload_name: 'Uploaded' },
+  { id: 2, tag: 'Beta', category: 8, site_observations: [4], hidden: true },
+  { id: 3, tag: 'Alpha', category: 8, site_observations: [] },
+  { id: 4, tag: 'Design', category: 8, meta_category: 'rhs' },
+  { id: 5, tag: 'Download', category: 8, additional_info: { downloadName: 'file' } }
+];
+function mount(side = 'lhs') {
+  jest.restoreAllMocks();
+  api.mockReset();
+  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  const initial = rootReducer(undefined, { type: 'init' });
+  const store = legacy_createStore(
+    rootReducer,
+    {
+      ...initial,
+      apiReducers: {
+        ...initial.apiReducers,
+        target_on: 9,
+        tagList: tags,
+        moleculeTags: tags,
+        all_mol_lists: [{ id: 4, cmpd: 2, canon_site_conf: 1, tags_set: [1, 2] }],
+        categoryList: [
+          { id: 1, category: 'CanonSites' },
+          { id: 8, category: 'Other' },
+          { id: 9, category: 'Series', colour: 'aabbcc' }
+        ]
+      },
+      selectionReducers: { ...initial.selectionReducers, moleculesToEdit: [4] }
+    },
+    applyMiddleware(thunk)
+  );
+  render(
+    <Provider store={store}>
+      <ThemeProvider theme={getTheme()}>
+        <LoadingContext.Provider value={{ moleculesAndTagsAreLoading: false }}>
+          {side === 'rhs' ? <TagDetailsRHS /> : <TagDetailsLHS />}
+        </LoadingContext.Provider>
+      </ThemeProvider>
+    </Provider>
+  );
+  return store;
+}
+const button = name => screen.getByRole('button', { name });
+const open = () => fireEvent.click(button('Edit tags'));
+const row = name => within(screen.getByRole('row', { name }));
+const entry = () => row('New tag');
+const typeName = (cells, value) => fireEvent.change(cells.getByLabelText('Display name'), { target: { value } });
+
+describe('editable tag grid', () => {
+  it.each(['lhs', 'rhs'])('opens through the %s launcher with the full eligible tag list', side => {
+    expect.hasAssertions();
+    mount(side);
+    open();
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    expect(screen.getAllByRole('separator')).toHaveLength(9);
+    expect(screen.queryByRole('row', { name: 'Download' })).toBeNull();
+    expect(entry().getByLabelText('Side').value).toBe(side);
+    if (side === 'rhs') {
+      expect(row('Design').getByLabelText('Side').value).toBe('rhs');
+      expect(screen.queryByRole('row', { name: 'Beta' })).toBeNull();
+    } else {
+      expect(row('Beta').getByLabelText('Hidden').checked).toBe(true);
+      expect(row('Site 10').queryByLabelText('Category')).toBeNull();
+      expect(row('Site 10').queryByRole('button', { name: 'Remove Site 10' })).toBeNull();
+      expect(row('Site 10').getByText('Uploaded')).not.toBeNull();
+      expect(screen.queryByRole('row', { name: 'Design' })).toBeNull();
+    }
+    expect(button('Save').disabled).toBe(true);
+  });
+
+  it('preserves edits and focus across a parent refresh, sorts and resizes, then discards locally', async () => {
+    expect.hasAssertions();
+    const store = mount();
+    open();
+    fireEvent.click(button('Sort by Display name'));
+    const input = row('Alpha').getByLabelText('Display name');
+    act(() => input.focus());
+    typeName(row('Alpha'), 'Zulu');
+    act(() => store.dispatch(setTagList([...tags])));
+    expect(document.activeElement).toBe(input);
+    const body = screen.getByRole('table').tBodies[0];
+    expect(body.rows[0].getAttribute('aria-label')).toBe('Zulu');
+    fireEvent.blur(input);
+    expect(body.rows[body.rows.length - 1].getAttribute('aria-label')).toBe('Zulu');
+    const divider = screen.getByRole('separator', { name: 'Resize Display name' });
+    const before = Number(divider.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(divider, { key: 'ArrowRight' });
+    expect(Number(divider.getAttribute('aria-valuenow'))).toBe(before + 12);
+    expect(
+      button('Sort by Display name')
+        .closest('th')
+        .getAttribute('aria-sort')
+    ).toBe('ascending');
+    fireEvent.change(row('Zulu').getByLabelText('Category'), { target: { value: '9' } });
+    expect(row('Zulu').getByLabelText('Colour').title).toBe('#aabbcc');
+    typeName(entry(), 'Temporary');
+    fireEvent.click(button('Add tag'));
+    fireEvent.click(button('Remove Temporary'));
+    expect(screen.queryByRole('row', { name: 'Temporary' })).toBeNull();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(button('Cancel'));
+    expect(row('Zulu').getByLabelText('Display name')).not.toBeNull();
+    fireEvent.click(button('Cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    open();
+    expect(row('Alpha').getByLabelText('Display name').value).toBe('Alpha');
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('edits colour and side on a structural tag, then removes the moved row from Hits on Save', async () => {
+    expect.hasAssertions();
+    mount();
+    open();
+    fireEvent.click(row('Site 10').getByLabelText('Colour'));
+    const picker = screen.getByRole('dialog', { name: 'Choose tag colour' });
+    fireEvent.click(within(picker).getByTitle('#4A90E2'));
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    await screen.findByRole('dialog', { name: /Edit tags/ });
+    fireEvent.change(row('Site 10').getByLabelText('Side'), { target: { value: 'rhs' } });
+    expect(row('Site 10').getByLabelText('Colour').title).toBe('#4a90e2');
+    expect(api).not.toHaveBeenCalled();
+    api.mockResolvedValueOnce({ data: {} });
+    fireEvent.click(button('Save'));
+    await screen.findByText('Changes saved.');
+    expect(JSON.parse(api.mock.calls[0][0].data)).toMatchObject({
+      meta_category: 'rhs',
+      colour: '#4a90e2',
+      category: 1
+    });
+    expect(screen.queryByRole('row', { name: 'Site 10' })).toBeNull();
+  });
+
+  it('validates the entry before any writes and confirms a group of deletes once, with Undo', async () => {
+    expect.hasAssertions();
+    mount();
+    open();
+    fireEvent.click(button('Remove Beta'));
+    fireEvent.click(button('Undo deletion of Beta'));
+    expect(button('Remove Beta')).not.toBeNull();
+    fireEvent.click(button('Remove Beta'));
+    fireEvent.click(button('Remove Alpha'));
+    fireEvent.click(entry().getByLabelText('Hidden'));
+    fireEvent.click(button('Save'));
+    expect(
+      entry()
+        .getByLabelText('Display name')
+        .getAttribute('aria-invalid')
+    ).toBe('true');
+    expect(window.confirm).not.toHaveBeenCalled();
+    typeName(entry(), 'Direct create');
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(button('Save'));
+    expect(api).not.toHaveBeenCalled();
+    window.confirm.mockClear();
+    api.mockImplementation(async request => ({
+      data: request.method === 'POST' ? { ...JSON.parse(request.data), id: 10 } : ''
+    }));
+    fireEvent.click(button('Save'));
+    await screen.findByText('Changes saved.');
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(window.confirm.mock.calls[0][0]).toMatch(/Beta[\s\S]*Alpha/);
+    expect(api.mock.calls.map(([r]) => r.method)).toStrictEqual(['DELETE', 'DELETE', 'POST']);
+    expect(row('Direct create').getByLabelText('Hidden').checked).toBe(true);
+    expect(entry().getByLabelText('Display name').value).toBe('');
+  });
+
+  it('keeps only unsuccessful changes pending and blocks repeat saves while a request is running', async () => {
+    expect.hasAssertions();
+    mount();
+    open();
+    typeName(entry(), 'Staged');
+    fireEvent.click(button('Add tag'));
+    typeName(row('Alpha'), 'Changed');
+    fireEvent.click(button('Remove Beta'));
+    let finish;
+    api
+      .mockImplementationOnce(
+        request =>
+          new Promise(resolve => {
+            finish = () => resolve({ data: { ...JSON.parse(request.data), id: 26 } });
+          })
+      )
+      .mockRejectedValueOnce(new Error('Update failed'))
+      .mockResolvedValueOnce({ data: '' })
+      .mockResolvedValueOnce({ data: {} });
+    fireEvent.click(button('Save'));
+    expect(button('Save').disabled).toBe(true);
+    fireEvent.click(button('Save'));
+    await act(async () => finish());
+    expect(await screen.findByText('Update failed')).not.toBeNull();
+    expect(row('Staged').getByLabelText('Display name').value).toBe('Staged');
+    expect(screen.queryByRole('row', { name: 'Beta' })).toBeNull();
+    fireEvent.click(button('Save'));
+    await screen.findByText('Changes saved.');
+    expect(api.mock.calls.map(([request]) => request.method)).toStrictEqual(['POST', 'PUT', 'DELETE', 'PUT']);
+  });
+
+  it('keeps the launcher unavailable when signed out', () => {
+    expect.hasAssertions();
+    DJANGO_CONTEXT.pk = null;
+    try {
+      mount();
+      expect(screen.queryByRole('button', { name: 'Edit tags' })).toBeNull();
+    } finally {
+      DJANGO_CONTEXT.pk = 2;
+    }
+  });
+});

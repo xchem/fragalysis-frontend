@@ -1,520 +1,230 @@
-import React, { memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Button, Checkbox, GridLegacy as Grid, IconButton, InputLabel, MenuItem, Popper, Select, TextField } from '@mui/material';
-import { makeStyles, withStyles } from '../../../../ui/styles';
-import { Panel } from '../../../common';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Button, Dialog, DialogActions, DialogTitle, IconButton } from '@mui/material';
 import { Close } from '@mui/icons-material';
 import { useDispatch, useSelector } from 'react-redux';
-import {
-  DEFAULT_CATEGORY,
-  DEFAULT_TAG_COLOR,
-  augumentTagObjectWithId,
-  compareTagsByCategoryAndNameAsc,
-  createMoleculeTagObject,
-  getEditNewTagCategories,
-  isTagVisibleOnSide,
-  TAG_META_CATEGORIES
-} from '../utils/tagUtils';
-import { ColorPicker } from '../../../common/Components/ColorPicker';
-import { DJANGO_CONTEXT } from '../../../../utils/djangoContext';
-import { createNewTag, deleteExistingTag } from '../api/tagsApi';
-import {
-  appendMoleculeTag,
-  appendTagList,
-  removeFromTagList,
-  setNoTagsReceived,
-  updateMoleculeInMolLists
-} from '../../../../reducers/api/actions';
-import { removeSelectedTag, updateTagProp } from '../redux/dispatchActions';
-import { getCategoryById } from '../../molecule/redux/dispatchActions';
-import { ToastContext } from '../../../toast';
 import { setTagToEdit } from '../../../../reducers/selection/actions';
+import { DJANGO_CONTEXT } from '../../../../utils/djangoContext';
 import RichTooltip from '../../../tooltip/RichTooltip';
+import { getEditNewTagCategories, TAG_META_CATEGORIES } from '../utils/tagUtils';
+import {
+  editRow,
+  emptyEntry,
+  ENTRY_KEY,
+  hasRowChanges,
+  indexObservationCompounds,
+  savedRows,
+  stageEntry,
+  validateRow
+} from './tagGridDraft';
+import { saveTagGridRow } from './saveTagGridRow';
+import { TagGridTable } from './tagGridTable';
 
-const useStyles = makeStyles(theme => ({
-  leftSide: {
-    textAlign: 'right',
-    paddingRight: 9,
-    '& > *': {
-      fontWeight: 'bold'
-    }
-  },
-  row: {
-    padding: 2
-  },
-  deleteButton: {
-    marginRight: 10
+function requestError(error) {
+  const data = error.response?.data;
+  if (typeof data === 'string' && data.length < 240 && !data.includes('<')) return data || error.message;
+  if (data && typeof data === 'object') {
+    return Object.entries(data)
+      .map(([field, detail]) => field + ': ' + detail)
+      .join(' ');
   }
-}));
+  return error.message || 'The tag could not be saved.';
+}
 
-const NEW_TAG = { id: -1, tag: '-- new tag --', category: DEFAULT_CATEGORY, colour: DEFAULT_TAG_COLOR };
-
-export const EditTagsModal = memo(({ open, anchorEl, setOpenDialog, metaCategory = TAG_META_CATEGORIES.LHS }) => {
-  const classes = useStyles();
+function TagGridDialog({ targetId, metaCategory, setOpenDialog }) {
   const dispatch = useDispatch();
-
-  const { toastInfo, toastWarning, toastError } = useContext(ToastContext);
-
   const targetName = useSelector(state => state.apiReducers.target_on_name);
-  const targetId = useSelector(state => state.apiReducers.target_on);
-  const preTagList = useSelector(state => state.apiReducers.tagList);
-  const tagCategories = useSelector(state => state.apiReducers.categoryList);
-  const allMolList = useSelector(state => state.apiReducers.all_mol_lists);
-  const moleculesToEditIds = useSelector(state => state.selectionReducers.moleculesToEdit);
-  const selectedTagList = useSelector(state => state.selectionReducers.selectedTagList);
-  const tag = useSelector(state => state.selectionReducers.tagToEdit);
+  const tags = useSelector(state => state.apiReducers.tagList);
+  const categoryList = useSelector(state => state.apiReducers.categoryList);
+  const observations = useSelector(state => state.apiReducers.all_mol_lists);
+  const entryIds = useSelector(state => state.selectionReducers.moleculesToEdit);
+  const categories = useMemo(() => getEditNewTagCategories(categoryList), [categoryList]);
+  const categoriesById = useMemo(() => new Map(categoryList.map(category => [category.id, category])), [categoryList]);
+  const compoundsByObservation = useMemo(() => indexObservationCompounds(observations), [observations]);
+  const persisted = useMemo(() => savedRows(tags, categoriesById, metaCategory), [tags, categoriesById, metaCategory]);
 
-  const id = open ? 'simple-popover-tags-editor' : undefined;
-  const [tags, setTags] = useState([NEW_TAG]);
-  const [newTagColor, setNewTagColor] = useState(DEFAULT_TAG_COLOR);
-  const [newTagName, setNewTagName] = useState('');
-  const [newTagLink, setNewTagLink] = useState('');
-  const [newHidden, setNewHidden] = useState(false);
-  const [newTagCategory, setNewTagCategory] = useState(DEFAULT_CATEGORY);
-  const [newMetaCategory, setNewMetaCategory] = useState(metaCategory);
+  const [entry, setEntry] = useState(() => emptyEntry(metaCategory));
+  const [drafts, setDrafts] = useState(new Map());
+  const [errors, setErrors] = useState({});
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const nextId = useRef(0);
+  const checkpoints = useRef(new Map());
+  const paper = useRef(null);
+  const rows = useMemo(() => {
+    const byKey = new Map(persisted.map(row => [row.key, row]));
+    for (const [key, draft] of drafts) byKey.set(key, draft);
+    return [...byKey.values()];
+  }, [persisted, drafts]);
+  const pendingCount = drafts.size + Number(hasRowChanges(entry));
+  const dirty = pendingCount > 0;
 
-  const getTagLabel = tag => {
-    return tag.tag_prefix ? tag.tag_prefix + ' - ' + tag.tag : tag.tag;
-  };
+  const updateDraft = useCallback((key, draft) => {
+    setDrafts(previous => {
+      const updated = new Map(previous);
+      if (draft && hasRowChanges(draft)) updated.set(key, draft);
+      else updated.delete(key);
+      return updated;
+    });
+  }, []);
 
-  const getTagCategory = tag => {
-    const tagCategory = tagCategories.find(category => category.id === tag?.category);
-    return tagCategory?.category || '';
-  };
+  const clearRowError = useCallback(key => {
+    setErrors(previous => {
+      if (!previous[key]) return previous;
+      const updated = { ...previous };
+      delete updated[key];
+      return updated;
+    });
+    setStatus('');
+  }, []);
 
-  const getColourForTag = useCallback(
-    tag => {
-      if (tag.colour) {
-        return tag.colour;
-      } else {
-        const category = dispatch(getCategoryById(tag.category));
-        if (category) {
-          return category.colour ? `#${category.colour}` : DEFAULT_TAG_COLOR;
-        } else {
-          return DEFAULT_TAG_COLOR;
+  const edit = useCallback(
+    (row, changes) => {
+      const draft = editRow(row, changes);
+      if (row.key === ENTRY_KEY) setEntry(draft);
+      else updateDraft(row.key, draft);
+      clearRowError(row.key);
+    },
+    [clearRowError, updateDraft]
+  );
+
+  const toggleDelete = useCallback(
+    row => {
+      if (row.base.id == null) checkpoints.current.delete(row.key);
+      updateDraft(row.key, row.base.id == null ? null : { ...row, deleted: !row.deleted });
+      clearRowError(row.key);
+    },
+    [clearRowError, updateDraft]
+  );
+
+  function takeEntry() {
+    nextId.current += 1;
+    const staged = stageEntry(entry, 'new-' + nextId.current, entryIds);
+    updateDraft(staged.key, staged);
+    setEntry(emptyEntry(metaCategory));
+    clearRowError(ENTRY_KEY);
+    return staged;
+  }
+
+  function showErrors(problems) {
+    setErrors(problems);
+    setStatus('Check the highlighted fields.');
+    requestAnimationFrame(() => paper.current?.querySelector('[aria-invalid="true"]')?.focus());
+  }
+
+  function add() {
+    const problem = validateRow(entry, categories);
+    if (Object.keys(problem).length) return showErrors({ ...errors, [ENTRY_KEY]: problem });
+    takeEntry();
+    paper.current?.querySelector('tfoot input')?.focus();
+  }
+
+  function close() {
+    if (saving.current || (dirty && !window.confirm('Discard unsaved tag changes?'))) return;
+    dispatch(setTagToEdit(null));
+    setOpenDialog(false);
+  }
+
+  async function save() {
+    if (saving.current || !dirty || !DJANGO_CONTEXT.pk) return;
+    const work = [...drafts.values()];
+    const includeEntry = hasRowChanges(entry);
+    const problems = {};
+    for (const row of includeEntry ? [...work, entry] : work) {
+      const invalid = validateRow(row, categories);
+      if (Object.keys(invalid).length) problems[row.key] = invalid;
+    }
+    if (Object.keys(problems).length) return showErrors(problems);
+    const deletions = work.filter(row => row.deleted);
+    if (deletions.length && !window.confirm('Delete these tags?\n\n' + deletions.map(row => row.base.tag).join('\n')))
+      return;
+
+    saving.current = true;
+    setBusy(true);
+    setErrors({});
+    if (includeEntry) work.push(takeEntry());
+    setStatus('Saving changes…');
+    const failures = {};
+    const deselected = [];
+    try {
+      for (const row of work) {
+        const progress = checkpoints.current.get(row.key) || {};
+        checkpoints.current.set(row.key, progress);
+        try {
+          const hidden = await dispatch(saveTagGridRow(row, { id: targetId, name: targetName }, progress));
+          if (hidden) deselected.push(row.changes.tag || row.base.tag);
+          updateDraft(row.key, null);
+          checkpoints.current.delete(row.key);
+        } catch (error) {
+          failures[row.key] = { request: requestError(error) };
         }
       }
-    },
-    [dispatch]
-  );
-
-  const resetTagToEditState = useCallback(() => {
-    setNewTagCategory(DEFAULT_CATEGORY);
-    setNewTagColor(DEFAULT_TAG_COLOR);
-    setNewTagName('');
-    setNewTagLink('');
-    setNewHidden(false);
-    setNewMetaCategory(metaCategory);
-    dispatch(setTagToEdit(null));
-  }, [dispatch, metaCategory]);
-
-  useEffect(() => {
-    const newTagList = preTagList.filter(t => {
-      if (t.additional_info?.downloadName || !isTagVisibleOnSide(t, metaCategory)) {
-        return false;
-      } else {
-        return true;
-      }
-    });
-    setTags([NEW_TAG, ...newTagList.sort(compareTagsByCategoryAndNameAsc)]);
-    return () => {
-      // dispatch(setTagToEdit(null)); // uncomment this to reset tag after update - clean up moved to resetTagToEditState
-      setTags([NEW_TAG]);
-    };
-  }, [preTagList, metaCategory]);
-
-  useEffect(() => {
-    if (tag) {
-      if (tag.id !== NEW_TAG.id && !isTagVisibleOnSide(tag, metaCategory)) {
-        resetTagToEditState();
-        return;
-      }
-
-      if (tag.category) {
-        setNewTagCategory(tag.category);
-      }
-      setNewTagColor(getColourForTag(tag));
-      setNewTagName(tag.tag);
-      setNewTagLink(tag.discourse_url);
-      setNewHidden(tag.hidden || false);
-      setNewMetaCategory(tag.meta_category || metaCategory);
+      const failedCount = Object.keys(failures).length;
+      const result = failedCount
+        ? work.length - failedCount + ' saved. ' + failedCount + ' failed. Review the rows and retry.'
+        : 'Changes saved.';
+      setErrors(failures);
+      setStatus(result + (deselected.length ? ' Hidden tags deselected: ' + deselected.join(', ') + '.' : ''));
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
-  }, [getColourForTag, metaCategory, resetTagToEditState, tag]);
-
-  const comboCategories = useMemo(() => {
-    return getEditNewTagCategories(tagCategories);
-  }, [tagCategories]);
-
-  const isRestrictedCategory = useMemo(() => {
-    return tag && tag.hasOwnProperty('category') ? !comboCategories.some(cc => cc.id === tag.category) : false;
-  }, [comboCategories, tag]);
-
-  const compoundsCount = useMemo(() => {
-    let count = 0;
-    if (tag && tag['site_observations']) {
-      let uniqueCompounds = [];
-      allMolList
-        .filter(molecule => tag.site_observations.includes(molecule.id))
-        .forEach(observation => {
-          // we are looking only for unique cmpd and canon_site_conf combination
-          const uniqueString = observation.cmpd + '-' + observation.canon_site_conf;
-          if (uniqueCompounds.includes(uniqueString)) {
-            // ignore - this combination exists already
-          } else {
-            uniqueCompounds.push(uniqueString);
-          }
-        });
-      count = uniqueCompounds.length;
-    }
-    return count;
-  }, [allMolList, tag]);
-
-  const onCategoryForNewTagChange = event => {
-    setNewTagCategory(event.target.value);
-    // apply also default color for every categpry
-    let tagColor = DEFAULT_TAG_COLOR;
-    const category = dispatch(getCategoryById(event.target.value));
-    if (category) {
-      tagColor = `#${category.colour}`;
-    }
-    setNewTagColor(tagColor);
-  };
-
-  const onNameForNewTagChange = event => {
-    setNewTagName(event.target.value);
-  };
-
-  const onHiddenForNewTagChange = useCallback(event => {
-    setNewHidden(event.target.checked);
-  }, []);
-
-  const onMetaCategoryForNewTagChange = event => {
-    setNewMetaCategory(event.target.value);
-  };
-
-  const validateTag = () => {
-    let valid = true;
-    if (newTagName === NEW_TAG.tag) {
-      toastError('Tag name cannot be same as new tag placeholder name', { autoHideDuration: 5000 });
-      valid = false;
-    }
-    return valid;
-  };
-
-  const createTag = () => {
-    if (validateTag() && newTagName && newTagCategory) {
-      const tagObject = createMoleculeTagObject(
-        newTagName,
-        targetId,
-        newTagCategory,
-        DJANGO_CONTEXT.pk,
-        newTagColor,
-        newTagLink,
-        [...moleculesToEditIds],
-        new Date(),
-        null,
-        null,
-        newHidden,
-        null,
-        null,
-        newMetaCategory
-      );
-      createNewTag(tagObject, targetName).then(molTag => {
-        let augMolTagObject = augumentTagObjectWithId(
-          {
-            tag: molTag.tag,
-            category: molTag.category,
-            target: molTag.target,
-            user: molTag.user,
-            create_date: molTag.create_date,
-            colour: molTag.colour,
-            discourse_url: molTag.discourse_url,
-            help_text: molTag.help_text,
-            additional_info: molTag.additional_info,
-            mol_group: molTag.mol_group,
-            hidden: molTag.hidden,
-            site_observations: molTag.site_observations,
-            tag_prefix: molTag.tag_prefix,
-            upload_name: molTag.upload_name,
-            meta_category: molTag.meta_category
-          },
-          molTag.id
-        );
-        dispatch(appendTagList(augMolTagObject));
-        dispatch(appendMoleculeTag(molTag));
-        dispatch(setNoTagsReceived(false));
-        toastInfo('Tag was created', { autoHideDuration: 5000 });
-      });
-      // reset tag/fields after creating new one
-      resetTagToEditState();
-    }
-  };
-
-  const updateTag = async () => {
-    if (validateTag() && tag && newTagCategory && newTagName) {
-      if (!tag.hidden && newHidden && selectedTagList.some(selectedTag => selectedTag.id === tag.id)) {
-        dispatch(removeSelectedTag(tag));
-        toastWarning('Tag was automatically deselected because of becoming hidden', { autoHideDuration: 5000 });
-      }
-      // update all props at once
-      if (newTagCategory) {
-        const updatedTag = await dispatch(
-          updateTagProp(
-            Object.assign({}, tag, {
-              category: newTagCategory,
-              colour: newTagColor,
-              tag: newTagName,
-              discourse_url: newTagLink,
-              hidden: newHidden,
-              meta_category: newMetaCategory
-            }),
-            newTagName,
-            'tag'
-          )
-        );
-        dispatch(setTagToEdit(updatedTag));
-      } else {
-        const updatedTag = await dispatch(
-          updateTagProp(
-            Object.assign({}, tag, {
-              colour: newTagColor,
-              tag: newTagName,
-              discourse_url: newTagLink,
-              hidden: newHidden,
-              meta_category: newMetaCategory
-            }),
-            newTagName,
-            'tag'
-          )
-        );
-        dispatch(setTagToEdit(updatedTag));
-      }
-      toastInfo('Tag was updated', { autoHideDuration: 5000 });
-    }
-  };
-
-  const deleteTag = () => {
-    if (confirm('Do wou want to delete "' + tag.tag + '"?')) {
-      dispatch(removeSelectedTag(tag));
-      dispatch(removeFromTagList(tag));
-      // remove from all molecules
-      const molsForTag = allMolList.filter(mol => {
-        const tags = mol.tags_set.filter(id => id === tag.id);
-        return tags && tags.length ? true : false;
-      });
-      if (molsForTag && molsForTag.length) {
-        molsForTag.forEach(m => {
-          let newMol = { ...m };
-          newMol.tags_set = newMol.tags_set.filter(id => id !== tag.id);
-          dispatch(updateMoleculeInMolLists(newMol));
-        });
-      }
-      deleteExistingTag(tag, tag.id);
-      toastInfo('Tag was deleted', { autoHideDuration: 5000 });
-      // reset tag/fields after removing selected tag
-      resetTagToEditState();
-    }
-  };
-
-  const handleCloseModal = () => {
-    if (open) {
-      setOpenDialog(false);
-      resetTagToEditState();
-    }
-  };
-
-  const leftSide = useCallback(
-    text => {
-      return (
-        <Grid item xs={3} className={classes.leftSide}>
-          <InputLabel>{text}</InputLabel>
-        </Grid>
-      );
-    },
-    [classes.leftSide]
-  );
-
-  const rightSide = useCallback(child => {
-    return (
-      <Grid item xs={9}>
-        {child}
-      </Grid>
-    );
-  }, []);
-
-  const CreateButton = withStyles(theme => ({
-    root: {
-      color: theme.palette.success.contrastText,
-      backgroundColor: theme.palette.success.light,
-      '&:hover': {
-        backgroundColor: theme.palette.success.main
-      }
-    }
-  }))(Button);
+  }
 
   return (
-    <Popper id={id} open={open} anchorEl={anchorEl} placement={'right-start'}>
-      <Panel
-        title={'Edit/show tags'}
-        hasHeader
-        secondaryBackground
-        headerActions={[
-          <RichTooltip path="close">
-            <IconButton
-              color="inherit"
-              // className={classes.headerButton}
-              onClick={handleCloseModal}
-            >
-              <Close />
-            </IconButton>
-          </RichTooltip>
-        ]}
+    <Dialog
+      open
+      fullWidth
+      maxWidth="lg"
+      aria-labelledby="edit-tags-title"
+      onClose={close}
+      slotProps={{ paper: { ref: paper, sx: { maxHeight: '85vh' } } }}
+    >
+      <DialogTitle
+        component="div"
+        id="edit-tags-title"
+        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1 }}
       >
-        <Grid container direction="column">
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Choose a tag')}
-            {rightSide(
-              <Select
-                value={tag?.id || 0}
-                onChange={event => dispatch(setTagToEdit(tags.find(tag => tag.id === event.target.value)))}
-                fullWidth
-              >
-                {tags?.map(tag => (
-                  <MenuItem key={`tag-editor-new-category-${tag.id}`} value={tag.id}>
-                    <Grid container alignItems="center" spacing={1}>
-                      <ColorPicker selectedColor={getColourForTag(tag)} disabled={true} />
-                      <Grid item>{getTagCategory(tag)}</Grid>
-                      <Grid item>{getTagLabel(tag)}</Grid>
-                    </Grid>
-                  </MenuItem>
-                ))}
-              </Select>
-            )}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Category')}
-            {isRestrictedCategory
-              ? rightSide(<TextField disabled={true} value={getTagCategory(tag)} />)
-              : rightSide(
-                  <Select
-                    // className={classes.select}
-                    value={newTagCategory || DEFAULT_CATEGORY}
-                    label="Category"
-                    onChange={onCategoryForNewTagChange}
-                  >
-                    {comboCategories?.map(c => (
-                      <MenuItem key={`tag-editor-new-category-${c.id}`} value={c.id}>
-                        {c.category}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                )}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Tag prefix')}
-            {rightSide(
-              <Grid item container direction="row" alignItems="center">
-                <Grid item xs>
-                  <TextField disabled={true} value={tag?.tag_prefix || ''} />
-                </Grid>
-                <Grid item xs className={classes.leftSide}>
-                  <InputLabel>Upload name</InputLabel>
-                </Grid>
-                <Grid item xs>
-                  <RichTooltip path="uploadName" values={{ uploadName: tag?.upload_name || '' }}>
-                    <TextField disabled={true} value={tag?.upload_name || ''} />
-                  </RichTooltip>
-                </Grid>
-              </Grid>
-            )}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Display name')}
-            {rightSide(<TextField onChange={onNameForNewTagChange} value={newTagName} placeholder="Name" />)}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Colour')}
-            {rightSide(
-              <ColorPicker
-                id="tag-editor-tag-color"
-                selectedColor={newTagColor}
-                setSelectedColor={value => {
-                  setNewTagColor(value);
-                }}
-                disabled={!DJANGO_CONTEXT.pk}
-              />
-            )}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Hidden')}
-            {rightSide(
-              <Checkbox
-                color="default"
-                // className = { classes.checkboxHeader }
-                checked={newHidden}
-                onChange={onHiddenForNewTagChange}
-                // disabled={isRestricted(tag)}
-              />
-            )}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('Side')}
-            {rightSide(
-              <Select value={newMetaCategory || metaCategory} onChange={onMetaCategoryForNewTagChange}>
-                <MenuItem value={TAG_META_CATEGORIES.LHS}>Hits</MenuItem>
-                <MenuItem value={TAG_META_CATEGORIES.RHS}>Designs</MenuItem>
-              </Select>
-            )}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('#Compounds')}
-            {rightSide(<TextField disabled={true} value={compoundsCount} />)}
-          </Grid>
-          <Grid item container direction="row" alignItems="center" className={classes.row}>
-            {leftSide('#Observations')}
-            {rightSide(<TextField disabled={true} value={tag?.site_observations?.length || 0} />)}
-          </Grid>
-          {/* Buttons */}
-          <Grid item container direction="row" alignItems="center" justifyContent="flex-end">
-            {tag && tag.id !== -1 ? (
-              [
-                <Button
-                  id="create-tag-button"
-                  key="create-tag-button"
-                  onClick={() => deleteTag()}
-                  color="secondary"
-                  variant="contained"
-                  disabled={!DJANGO_CONTEXT.pk || isRestrictedCategory}
-                  size="small"
-                  className={classes.deleteButton}
-                >
-                  Delete
-                </Button>,
-                <Button
-                  id="update-tag-button"
-                  key="update-tag-button"
-                  onClick={() => updateTag()}
-                  color="primary"
-                  variant="contained"
-                  disabled={!DJANGO_CONTEXT.pk}
-                  size="small"
-                >
-                  Save
-                </Button>
-              ]
-            ) : (
-              <CreateButton
-                id="create-tag-button"
-                onClick={() => createTag()}
-                variant="contained"
-                disabled={!DJANGO_CONTEXT.pk}
-                size="small"
-              >
-                Create
-              </CreateButton>
-            )}
-          </Grid>
-        </Grid>
-      </Panel>
-    </Popper>
+        Edit tags · {metaCategory === TAG_META_CATEGORIES.RHS ? 'Designs' : 'Hits'}
+        <RichTooltip path="close">
+          <IconButton aria-label="Close tag editor" onClick={close} disabled={busy}>
+            <Close />
+          </IconButton>
+        </RichTooltip>
+      </DialogTitle>
+      <TagGridTable
+        rows={rows}
+        entry={entry}
+        entryIds={entryIds}
+        categories={categories}
+        categoriesById={categoriesById}
+        compoundsByObservation={compoundsByObservation}
+        errors={errors}
+        busy={busy}
+        checkpoints={checkpoints.current}
+        edit={edit}
+        toggleDelete={toggleDelete}
+        add={add}
+      />
+      <DialogActions sx={{ flexWrap: 'wrap', px: 2, py: 1 }}>
+        <span role="status" style={{ marginRight: 'auto' }}>
+          {status || (dirty && `${pendingCount} unsaved ${pendingCount === 1 ? 'tag' : 'tags'}`)}
+        </span>
+        <Button onClick={close} disabled={busy}>
+          Cancel
+        </Button>
+        <Button variant="contained" color="primary" onClick={save} disabled={!dirty || busy}>
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
-});
+}
+
+export function EditTagsModal({ open, metaCategory, setOpenDialog }) {
+  const targetId = useSelector(state => state.apiReducers.target_on);
+  const side = metaCategory || TAG_META_CATEGORIES.LHS;
+  return open && DJANGO_CONTEXT.pk ? (
+    <TagGridDialog key={targetId + '-' + side} targetId={targetId} metaCategory={side} setOpenDialog={setOpenDialog} />
+  ) : null;
+}

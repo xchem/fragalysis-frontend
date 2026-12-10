@@ -26,7 +26,6 @@ import { Button } from '../../../common/Inputs/Button';
 import { LoadingContext } from '../../../loading';
 import { EditTagsModal } from '../modal/editTagsModal';
 import { DJANGO_CONTEXT } from '../../../../utils/djangoContext';
-import { createUuid } from '../../../../utils/uuid';
 import RichTooltip from '../../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../../tooltip/TooltipPathContext';
 
@@ -458,30 +457,25 @@ const TagDetails = memo(
                 Select all tags
               </Button>
             </Grid>
-            {DJANGO_CONTEXT.pk && [
-              <Grid key={createUuid()} item>
-                <Button
-                  onClick={() => handleEditTagsButton()}
-                  disabled={false}
-                  color="inherit"
-                  variant="text"
-                  size="small"
-                  data-id="editTagsButton"
-                  className={classes.contColButton}
-                >
-                  Edit tags
-                </Button>
-              </Grid>,
-              <TooltipPathProvider path="editModal">
-                <EditTagsModal
-                  key={createUuid()}
-                  open={showEditTagsModal}
-                  setOpenDialog={setShowEditTagsModal}
-                  anchorEl={ref?.current}
-                  metaCategory={metaCategory}
-                />
-              </TooltipPathProvider>
-            ]}
+            {DJANGO_CONTEXT.pk && (
+              <>
+                <Grid item>
+                  <Button
+                    onClick={handleEditTagsButton}
+                    color="inherit"
+                    variant="text"
+                    size="small"
+                    data-id="editTagsButton"
+                    className={classes.contColButton}
+                  >
+                    Edit tags
+                  </Button>
+                </Grid>
+                <TooltipPathProvider path="editModal">
+                  <EditTagsModal open={showEditTagsModal} setOpenDialog={setShowEditTagsModal} metaCategory={metaCategory} />
+                </TooltipPathProvider>
+              </>
+            )}
           </Grid>
         </div>
         <div ref={elementRef} className={classes.containerExpanded} style={{ height: tagDetailView ? '89%' : '93%' }}>

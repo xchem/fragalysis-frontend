@@ -349,6 +349,10 @@ transfers.
 
 Use the smallest relevant checks first, then broaden in proportion to risk.
 
+On the localhost Fragalysis stack (including `127.0.0.1`), every target and design is disposable. You may create,
+edit, or delete target and design data as needed for development and verification, including through the signed-in
+Django UI. The user can reload the data afterward. This permission applies only to the local stack.
+
 - Unit suite: `yarn test:ci`
 - Production bundle plus backend stats validation: `yarn build`
 - Moorhen static payload integrity: `yarn verify:moorhen-assets`
