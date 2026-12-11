@@ -439,18 +439,18 @@ describe('native bulk ligand loading', () => {
     expect(two.delete).toHaveBeenCalledTimes(1);
   });
 
-  it('matches each bulk ligand PDB to its own chlorine dictionary before publication', async () => {
+  it('matches each bulk ligand PDB to its own bromine dictionary before publication', async () => {
     expect.hasAssertions();
     const { adapter, instance } = batch();
-    const pdb = 'HETATM   11 Cl1  UNL     1      -7.178 -71.862 -18.030  1.00  0.00          CL  ';
-    const dictionaries = ['UNL CL1 Cl CL', 'UNL Cl1 Cl CL'];
+    const pdb = 'HETATM   11 Br1  UNL     1      -7.178 -71.862 -18.030  1.00  0.00          BR  ';
+    const dictionaries = ['UNL BR1 Br BR', 'UNL Br1 Br BR'];
     instance.commandCentre.cootCommandList.mockResolvedValueOnce({
       data: {
         resultList: dictionaries.map(second => ({ result: { status: 'Completed', result: { first: pdb, second } } }))
       }
     });
     const sdf =
-      'ligand\n  Fragalysis\n\n  1  0  0  0  0  0            999 V2000\n   -7.1783  -71.8622  -18.0296 Cl\nM  END';
+      'ligand\n  Fragalysis\n\n  1  0  0  0  0  0            999 V2000\n   -7.1783  -71.8622  -18.0296  Br\nM  END';
     const names = ['hit', 'inspiration'];
     await Promise.all(
       names.map(name =>
@@ -469,7 +469,7 @@ describe('native bulk ligand loading', () => {
           })
       )
     );
-    expect(coordinates).toStrictEqual([pdb.replace('Cl1', 'CL1'), pdb]);
+    expect(coordinates).toStrictEqual([pdb.replace('Br1', 'BR1'), pdb]);
     names.forEach((name, i) => {
       expect(adapter.getObject(name).addDict).toHaveBeenCalledWith(dictionaries[i]);
       expect(adapter.contactInputs.get(adapter.getObject(name))).toStrictEqual({ sdf });
@@ -1131,7 +1131,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(molecule.loadToCootFromString).not.toHaveBeenCalled();
   });
 
-  it('matches chlorine names for designs and hits to each molecule dictionary before drawing', async () => {
+  it('matches mixed two-letter atom names to each design or hit dictionary before drawing', async () => {
     expect.hasAssertions();
     const { adapter, commandCentre } = createAdapter();
     const sdf = [
@@ -1141,16 +1141,19 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       '  3  2  0  0  0  0            999 V2000',
       '   -7.1783  -71.8622  -18.0296 Cl',
       '   -8.7393  -71.2607  -18.4085 C',
-      '   -9.2250  -69.6650  -17.7600 Cl',
+      '   -9.2250  -69.6650  -17.7600 Se',
       '  1  2  1  0',
       '  2  3  1  0',
       'M  END'
     ].join('\n');
     const chlorine = 'HETATM   11 Cl1  UNL     1      -7.178 -71.862 -18.030  1.00  0.00          CL  ';
-    const secondChlorine = 'HETATM   12 Cl12 UNL     1      -9.225 -69.665 -17.760  1.00  0.00          CL  ';
-    const carbon = 'HETATM    7  C7  UNL     1      -8.739 -71.261 -18.409  1.00  0.00           C  ';
-    const pdb = [chlorine, secondChlorine, carbon].join('\r\n');
-    const dictionaries = ['UNL CL1 Cl CL\nUNL CL12 Cl CL', '# CL1\nUNL Cl1 Cl CL\nUNL CL12 Cl CL'];
+    const selenium = 'HETATM   12 Se12 UNL     1      -9.225 -69.665 -17.760  1.00  0.00          SE  ';
+    const carbon = 'HETATM    7 Ca1  UNL     1      -8.739 -71.261 -18.409  1.00  0.00           C  ';
+    const pdb = [chlorine, selenium, carbon].join('\r\n');
+    const dictionaries = [
+      'UNL CL1 Cl CL\nUNL SE12 Se SE\nUNL CA1 Ca CA',
+      '# CL1\nUNL Cl1 Cl CL\nUNL SE12 Se SE\nUNL CA1 Ca CA'
+    ];
     const convert = commandCentre.current.cootCommand;
     for (const [index, name] of ['design-445', 'inspiration-3'].entries()) {
       const { molecule, representation } = createMolecule(index);
@@ -1168,7 +1171,7 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
       );
       const expected = [
         index === 0 ? chlorine.replace('Cl1', 'CL1') : chlorine,
-        secondChlorine.replace('Cl12', 'CL12'),
+        selenium.replace('Se12', 'SE12'),
         carbon
       ];
       expect(molecule.loadToCootFromString).toHaveBeenCalledWith(expected.join('\r\n'), name + '.mol');
@@ -1187,21 +1190,22 @@ describe('MoorhenViewerAdapter Stage 18 parity', () => {
     expect(withoutDictionary.addDict).not.toHaveBeenCalled();
 
     const control = createAdapter();
-    const chlorineInMetadata = sdf.replace(/ Cl\n/g, ' Br\n') + '\n>  <comment>\nCl\n\n$$$$';
-    await control.adapter.loadMolecule(chlorineInMetadata, { name: 'control', fromString: true });
+    const oneLetterElements = sdf.replace(' Cl\n', ' F\n').replace(' Se\n', ' I\n');
+    const onlyInMetadata = oneLetterElements + '\n>  <comment>\nM  V30 1 Br 0 0 0 0\n\n$$$$';
+    await control.adapter.loadMolecule(onlyInMetadata, { name: 'control', fromString: true });
     expect(control.molecule.loadToCootFromFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'control.mol' }));
   });
 
-  it.each(['conversion', 'dictionary'])('cleans up after a chlorine %s failure', async failure => {
+  it.each(['conversion', 'dictionary'])('cleans up after a V3000 bromine %s failure', async failure => {
     expect.hasAssertions();
     const { adapter, commandCentre, molecule } = createAdapter();
     const sdf =
       'ligand\n  Fragalysis\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\n' +
-      'M  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 Cl 0 0 0 0 CHG=-1\nM  V30 END ATOM\nM  V30 END CTAB\nM  END';
+      'M  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 -\nM  V30 Br 0 0 0 0 CHG=-1\nM  V30 END ATOM\nM  V30 END CTAB\nM  END';
     const result =
       failure === 'conversion'
         ? { status: 'Exception' }
-        : { status: 'Completed', result: { first: 'HETATM', second: 'UNL CL1 Cl CL' } };
+        : { status: 'Completed', result: { first: 'HETATM', second: 'UNL BR1 Br BR' } };
     commandCentre.current.cootCommand.mockResolvedValue({ data: { result } });
     molecule.addDict.mockRejectedValue(new Error('Invalid dictionary'));
     await expect(adapter.loadMolecule(sdf, { name: 'ligand', fromString: true })).rejects.toThrow(
