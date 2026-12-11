@@ -332,6 +332,22 @@ The user requested the same correction for all LHS and RHS ligands. The main Pre
 
 **Recommended manual check.** Display v28a/P377 and DENV2-RdRp-x0153b in the main Preview. Hide one at a time and rotate to inspect each C–Cl bond. Select multiple hits including 6xd0-a and inspect its two chlorine bonds.
 
+### Follow-up. Restore bonds for all two-letter elements in Preview and review cards, 2026-12-11
+
+The bromine report exposed the same import bug as chlorine. Moorhen 1.2.0-beta.0 generates a coordinate atom named `Br1` and a bond dictionary referencing `BR1`. The mismatch affects atoms with two-letter element symbols regardless of their bond partner. The shared adapter now matches the fixed-width PDB atom name to an uppercase numbered entry in that molecule’s dictionary only when the element also agrees. This applies to individual designs and hits, bulk hit loads, and review-card designs and inspirations. The original MOL/SDF supplies the coordinates and bond definitions. [Moorhen adapter](../js/viewer/MoorhenViewerAdapter.js) · [Regression tests](../js/viewer/MoorhenViewerAdapter.test.js)
+
+| Verification | Result |
+| --- | --- |
+| Native element sweep | **PASS.** Tested one explicit single bond for each of the 118 element symbols using synthetic substitutions and the installed Moorhen WASM renderer. All 104 two-letter symbols had mismatched names and a missing bond before the correction. All 104 rendered the specified atom pair afterward. All 14 one-letter names already matched. The C–H bond was visible with hydrogen display enabled. |
+| Bond order | **PASS.** A synthetic C=Se double bond recovered all four colored cylinder segments. Its C=O control rendered the same four segments before and after the correction. |
+| MOL variants | **PASS.** The native renderer recovered the C–Br bond with a right-aligned V2000 element field and with a continued V3000 atom record. A regression test keeps element-like text in SDF properties out of the import decision. |
+| Local Django Preview in Edge | **PASS.** Checked the actual rendered bond endpoints for the RHS design v32a/P385 and LHS hit DENV2-RdRp-x1094a in the main viewer and the v32a 3D card. Repeated the hit check in a mixed bulk load. The chlorine, fluorine and iodine controls retained their source bonds. A separate bromide ion remained visible and unbonded in all three paths. Hide, show and removal completed in each viewer. Rotating the card preserved its own v32a bond. Both canvases survived a resize event. |
+| Automated checks | **PASS.** Seven focused Jest suites passed 132 tests. The full Jest run passed 1,036 tests in 140 suites. After broadening V2000 field alignment, the adapter suite passed all 84 tests again. The final production build and Django bundle stats validator passed with the two usual bundle-size warnings. The asset check verified 262 Moorhen files. The adapter passed ESLint and its test file retained the same 70 pre-existing diagnostics. |
+
+**Risk assessment.** The correction changes only the in-memory atom name used to look up existing bonds. It preserves atom positions, bond orders and the per-molecule dictionary. It depends on the pinned importer’s generated naming convention. Repeat the native comparison when upgrading Moorhen. Live snapshot save/restore and deployed user acceptance are pending.
+
+**Recommended manual check.** Display v32a/P385 in the main viewer and open its 3D review card. Rotate each to inspect the carbon–bromine bond. Then display DENV2-RdRp-x1094a from Hits and inspect its bromine.
+
 ## Open questions and deferred scope
 
 The product decisions needed to plan the feature are resolved. Stage 5 measured five visible 3D cards on one Windows machine. Each extra live viewer added 21 worker scopes on that machine, and five cards plus Preview exceeded 21 GiB of Chrome-attributed memory. Larger grids and other hardware remain unmeasured. User acceptance is pending. Per-map contour editors, additional density types and protein display are outside this revision.

@@ -139,18 +139,20 @@ const isMolfileData = source =>
   // Some legacy V2000 writers leave the version field of the counts line blank.
   (/V(?:2000|3000)/.test(source) || /^\s*\d{1,3}\s*\d{1,3}/.test(source.split(/\r?\n/, 4)[3] || ''));
 // Check atom records only, including legacy V2000 files with an unversioned counts line.
-const hasMolfileChlorine = sdf =>
-  /^(?:[ \d.+-]{30} Cl\b|M {2}V30[ \t]+\d+[ \t]+Cl[ \t])/im.test(sdf.split(/^M {2}END\b/m, 1)[0]);
+const hasTwoLetterElement = sdf =>
+  /^(?:[ \d.eE+-]{30} {1,2}[A-Za-z]{2}\b|M {2}V30[ \t]+\d+[ \t]+[A-Za-z]{2}[ \t])/m.test(
+    sdf.split(/^M {2}END\b/m, 1)[0].replace(/-\r?\nM {2}V30 /g, '')
+  );
 
-// Moorhen 1.2.0-beta.0 can emit Cl1 in its PDB and CL1 in the molecule's bond dictionary.
-const matchChlorineAtomNames = (pdb, dictionary) => {
-  const chlorineAtoms = dictionary.matchAll(/^[ \t]*UNL[ \t]+(CL\d+)[ \t]+(?:Cl|CL)\b/gm);
-  const dictionaryNames = new Set(Array.from(chlorineAtoms, match => match[1]));
-  if (!dictionaryNames.size) return pdb;
+// Moorhen 1.2.0-beta.0 writes two-letter atom names such as Br1 in PDB and BR1 in its UNL dictionary.
+const matchLigandAtomNames = (pdb, dictionary) => {
+  const atomRows = dictionary.matchAll(/^[ \t]*UNL[ \t]+([A-Z]{2}\d+)[ \t]+([A-Za-z]{2})\b/gm);
+  const elementsByName = new Map(Array.from(atomRows, ([, name, element]) => [name, element.toUpperCase()]));
+  if (!elementsByName.size) return pdb;
   return pdb.replace(/^(?:HETATM|ATOM {2}).+$/gm, line => {
-    if (line.slice(76, 78).trim().toUpperCase() !== 'CL') return line;
     const name = line.slice(12, 16).toUpperCase();
-    return dictionaryNames.has(name.trim()) ? line.slice(0, 12) + name + line.slice(16) : line;
+    const element = line.slice(76, 78).trim().toUpperCase();
+    return elementsByName.get(name.trim()) === element ? line.slice(0, 12) + name + line.slice(16) : line;
   });
 };
 
@@ -680,7 +682,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         const fileName = `fragalysis-${createUuid()}.pdb`;
         const { name } = entry.options;
         requests.set(fileName, entry);
-        const pdb = hasMolfileChlorine(entry.sdf) ? matchChlorineAtomNames(pair.first, pair.second) : pair.first;
+        const pdb = hasTwoLetterElement(entry.sdf) ? matchLigandAtomNames(pair.first, pair.second) : pair.first;
         prepared.push({ file: new File([pdb], fileName), metadata: { observation: name } });
         // Configure the batch's first mesh with the same per-molecule UNL
         // dictionary and appearance as an individual load. A global UNL
@@ -742,7 +744,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     }
   }
 
-  async loadChlorinatedLigand(molecule, sdf, fileName) {
+  async loadLigandWithMatchedAtomNames(molecule, sdf, fileName) {
     const response = await this.commandCentre.current.cootCommand(
       { command: 'mol_text_to_pdb', commandArgs: [sdf, 'UNL', 10, 100, true, false], returnType: 'str_str_pair' },
       true
@@ -751,7 +753,7 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
     if (status !== 'Completed' || !result?.first) throw new Error(`Unable to convert ${fileName}`);
 
     const dictionary = result.second || '';
-    const pdb = matchChlorineAtomNames(result.first, dictionary);
+    const pdb = matchLigandAtomNames(result.first, dictionary);
     await molecule.loadToCootFromString(pdb, fileName);
     if (dictionary && Number.isInteger(molecule.molNo) && molecule.molNo >= 0) await molecule.addDict(dictionary);
   }
@@ -768,8 +770,8 @@ export class MoorhenViewerAdapter extends ViewerAdapter {
         const data = source && typeof source.text === 'function' ? await source.text() : source;
         if (isMolfileData(data) && typeof molecule.loadToCootFromFile === 'function') {
           const molfileName = `${name.replace(/\.(?:mol|sdf)$/i, '')}.mol`;
-          if (hasMolfileChlorine(data)) {
-            await this.loadChlorinatedLigand(molecule, data, molfileName);
+          if (hasTwoLetterElement(data)) {
+            await this.loadLigandWithMatchedAtomNames(molecule, data, molfileName);
           } else {
             await molecule.loadToCootFromFile(new File([data], molfileName, { type: 'chemical/x-mdl-molfile' }));
           }
