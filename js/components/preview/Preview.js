@@ -91,7 +91,7 @@ const ReactGridLayout = WidthProvider(ResponsiveGridLayout);
 const reviewPanels = {
   rhs: {
     title: 'Design review',
-    notice: '** BEWARE: INTERACTIONS ARE AN EXPERIMENTAL FEATURE **',
+    notice: '** BEWARE: INTERACTIONS AND EVENT MAPS ARE EXPERIMENTAL FEATURES **',
     content: <RhsReviewPanel />
   }
 };

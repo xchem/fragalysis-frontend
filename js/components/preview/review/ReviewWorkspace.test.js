@@ -17,7 +17,7 @@ jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 7 } }))
 const panels = {
   rhs: {
     title: 'Design review',
-    notice: '** BEWARE: INTERACTIONS ARE AN EXPERIMENTAL FEATURE **',
+    notice: '** BEWARE: INTERACTIONS AND EVENT MAPS ARE EXPERIMENTAL FEATURES **',
     content: (
       <>
         <p>RHS content</p>
