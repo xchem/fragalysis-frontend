@@ -23,6 +23,8 @@ const actionWidth = 66;
 const minWidth = 56;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const sideName = side => (side === TAG_META_CATEGORIES.RHS ? 'Designs' : 'Hits');
+// Django copies the display name on creation. Once saved, use the server's value even after a rename.
+const displayedUploadName = tag => (tag.id == null ? tag.tag : tag.upload_name ?? '');
 
 const useStyles = makeStyles(theme => ({
   scroll: { overflow: 'auto', minHeight: 0 },
@@ -67,7 +69,8 @@ const useStyles = makeStyles(theme => ({
       background: theme.palette.background.paper,
       borderTop: '2px solid ' + theme.palette.divider
     },
-    '& tbody tr:hover, & tbody tr:focus-within': { background: theme.palette.action.hover },
+    '& tbody tr:nth-of-type(even)': { background: '#E8EDF2' },
+    '& tbody tr:hover, & tbody tr:focus-within': { background: '#D7E2ED' },
     '& [data-delete]': { opacity: 0 },
     '& tr:hover [data-delete], & tr:focus-within [data-delete]': { opacity: 1 },
     '@media (hover: none)': { '& [data-delete]': { opacity: 1 } }
@@ -176,6 +179,7 @@ const TagRow = memo(function TagRow({
   const restricted = row.base.id != null && !categories.some(c => c.id === row.base.category);
   const change = changes => edit(row, changes);
   const name = tag.tag || 'new tag';
+  const uploadName = displayedUploadName(tag);
   return (
     <tr aria-label={entry ? 'New tag' : name} className={row.deleted ? classes.removed : undefined}>
       <td>
@@ -222,8 +226,8 @@ const TagRow = memo(function TagRow({
       </td>
       <td title={tag.tag_prefix}>{tag.tag_prefix}</td>
       <td>
-        <RichTooltip path="uploadName" values={{ uploadName: tag.upload_name || '' }}>
-          <span>{tag.upload_name}</span>
+        <RichTooltip path="uploadName" values={{ uploadName }}>
+          <span>{uploadName}</span>
         </RichTooltip>
       </td>
       <td>
@@ -324,6 +328,7 @@ export function TagGridTable({
       if (focusedCell?.key === row.key) tag[focusedCell.field] = focusedCell.value;
       let value = tag[sort.key];
       if (sort.key === 'category') value = categoriesById.get(tag.category)?.category;
+      if (sort.key === 'upload_name') value = displayedUploadName(tag);
       if (sort.key === 'meta_category') value = sideName(tag.meta_category);
       if (sort.key === 'compounds') value = compoundCount(tag.site_observations, compoundsByObservation);
       if (sort.key === 'observations') value = tag.site_observations?.length || 0;

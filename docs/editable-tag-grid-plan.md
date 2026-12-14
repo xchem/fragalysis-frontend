@@ -18,7 +18,7 @@ Implementation plan, 2026-12-10. The entry point is **Tag Details → Edit tags*
 | Colour | Use the colour picker. Display the tag colour, falling back to the category colour and then the default grey. Opening the grid alone must never write a fallback colour. |
 | Hidden | Editable, including on structural tags. Include hidden tags so they can be unhidden. Hiding a selected tag should deselect it when the change is saved and tell the user. |
 | Side | Hits or Designs, including on structural tags. Tags with a missing side belong to Hits. New tags default to the side that opened the editor. |
-| Tag prefix and Upload name | Two read-only columns. Preserve their supplied values and the upload-name tooltip. |
+| Tag prefix and Upload name | Both are read-only. For new tags, preview the display name as the upload name. For saved tags, preserve the supplied values even when the display name changes. The upload-name tooltip shows the cell value. |
 | # Compounds and # Observations | Two read-only numeric columns. Count distinct `(cmpd, canon_site_conf)` pairs among matching observations for compounds. Use the length of the tag's `site_observations` for observations. Sort both numerically. |
 
 Use the target's complete tag list as the source. The current editor filters by the opening side and excludes tags with a truthy `additional_info.downloadName`. The Tag Details panel also filters on search, visibility and certain structural categories, so its displayed rows would omit valid editor entries. The entry point and writes require `DJANGO_CONTEXT.pk`. [Editor](../js/components/preview/tags/modal/editTagsModal.js) · [Entry point](../js/components/preview/tags/details/tagDetails.js) · [Tag rules](../js/components/preview/tags/utils/tagUtils.js) · [Category names](../js/constants/constants.js)
@@ -115,8 +115,54 @@ Save validates the whole draft and asks once about the marked deletions. The gri
 
 Reopened the editor after reload. The saved tag count rose from 212 to 213, and **Save** was disabled. The two created tags were left on the disposable target.
 
+### Alternating row colours, 2026-12-14
+
+The shared [tag grid](../js/components/preview/tags/modal/tagGridTable.js) initially shaded even body rows pale blue-grey (`#F4F6F8`) in display order. Hover and keyboard focus used a slightly darker shade. The pinned entry row stays white.
+
+- **PASS** — Targeted ESLint on `tagGridTable.js` and all seven Jest tests in `editTagsModal.test.js`. Jest reported the existing MUI GridLegacy warning.
+- **PASS** — In Chrome on the local Flavi_NS5_RdRp Hits grid, checked the colours before sorting and verified all 213 rows after sorting by Display name, including separate hovered and keyboard-focused rows. The white entry row retained sticky positioning. A service status warning appeared without blocking the check.
+- **NOT RUN** — Separate Designs browser check. Both sides use the same styles. User acceptance remains pending.
+
+### Stronger row contrast, 2026-12-14
+
+The user found the original stripes hard to see on an IPS LCD. The shared tag grid now uses `#E8EDF2` for even rows and `#D7E2ED` for hover and keyboard focus. These colours apply only to the tag editor.
+
+- **PASS** — Targeted ESLint on `tagGridTable.js` and all seven tests in `editTagsModal.test.js` passed with the existing MUI GridLegacy warning.
+- **PASS** — In Chrome on the local Flavi_NS5_RdRp Hits grid, checked the rendered colours after sorting by Display name. All 213 rows matched the expected colours, including separate hovered and focused rows. The entry row stayed white. The service status warning remained visible.
+- **NOT RUN** — Physical display comparison and separate Designs browser check. User acceptance of the revised contrast is pending.
+
+### Upload name preview, 2026-12-14
+
+The user requested a frontend-only preview of Django's current creation behaviour. In [the shared table](../js/components/preview/tags/modal/tagGridTable.js), the entry row and staged tags mirror Display name in the Upload name cell and tooltip. Sorting uses that preview and waits until editing ends to move the row. The preview stays out of the save payload. Saved rows use the API value, including an empty value. Revisit the preview if Django changes how it assigns upload names.
+
+- **PASS** — Targeted ESLint on the table and dialog test. `corepack yarn test:ci --runTestsByPath` for `editTagsModal.test.js`, `tagGridDraft.test.js` and `saveTagGridRow.test.js` passed all 17 tests. The new test covers staging, sorting, the unchanged POST field and a different upload name returned by the server.
+- **PASS** — In the local Flavi_NS5_RdRp Hits grid in Chrome, typed a name, staged it with **+**, checked the cleared entry row, sorted by Upload name and renamed the staged tag. The preview updated immediately and the row moved on Tab. A saved CanonSites tag kept its original upload name during a rename. Reverted both edits and confirmed **Save** was disabled.
+- **NOT RUN** — This browser check made no writes. The save response was tested with a mock. User acceptance is pending.
+
+### In-app deletion confirmation, 2026-12-14
+
+The user requested an in-app confirmation for tag deletion. The shared [Edit tags dialog](../js/components/preview/tags/modal/editTagsModal.js) now follows the target download dialog pattern. After validation, Save lists the original names of all saved tags still marked for deletion. The action reads **Delete** or **Delete and save** when other changes are pending. Cancel has initial focus. Cancel, Escape and backdrop dismissal return to the grid without starting any writes. The separate prompt for discarding unsaved edits on close is unchanged.
+
+- **PASS** — `corepack yarn test:ci js/components/preview/tags/` passed 32 tests across eight suites. [Editor tests](../js/components/preview/tags/modal/editTagsModal.test.js) cover validation, Undo, focus, cancellation, single and grouped confirmation, combined writes and partial failure. Targeted ESLint and Prettier checks passed after formatting.
+- **PASS** — In signed-in Chrome on the local Flavi_NS5_RdRp Hits grid, marked two QA tags and filled the entry row. Escape restored focus to Save and left all three drafts intact. After Undo and clearing the entry, Cancel kept the one remaining deletion pending. Undid that deletion, then created and deleted a separate temporary tag through the new dialog. After reload, both original QA tags remained, the temporary tag was absent and Save was disabled.
+- **NOT RUN** — Separate Designs browser check. Both launchers use the same dialog. User acceptance is pending.
+
+### In-app discard confirmation and prompt audit, 2026-12-14
+
+The user requested in-app dialogs throughout tag editing. The only remaining native prompt was the unsaved-changes confirmation. The individual rename, assignment, progress and error flows already use in-app controls. [Edit tags](../js/components/preview/tags/modal/editTagsModal.js) now shares one confirmation component for deletion and discard on both sides.
+
+Closing a dirty editor with **Cancel**, **×**, Escape or a backdrop click shows the number of affected tags. **Keep editing** has initial focus. Dismissing the confirmation keeps the drafts. **Discard** closes without saving. A clean editor closes immediately.
+
+- **PASS** — Searched application source under `js/` for native alerts, prompts, confirmations and unload handlers. No calls remained. Targeted ESLint and Prettier passed. `corepack yarn test:ci js/components/preview/tags/` passed 33 tests across eight suites. [Editor tests](../js/components/preview/tags/modal/editTagsModal.test.js) cover Hits and Designs, all four close paths, focus restoration, both confirmation actions and zero writes on discard. The focused run reported the existing MUI GridLegacy deprecation warning.
+- **PASS** — In signed-in Chrome on the local Flavi_NS5_RdRp Hits grid, staged one tag, filled the entry row and marked a saved tag for deletion. Checked **×**, **Keep editing**, the deletion prompt on Save, Escape on both prompts and the editor, and **Cancel** followed by **Discard**. On reopening, both drafts were gone, the saved tag remained and Save was disabled. The clean editor closed immediately.
+- **NOT RUN** — The Designs side and backdrop clicks were covered by automated tests only. User acceptance is pending.
+
 ### Recommended manual checks
 
 1. In a signed-in test target, open Edit tags from Hits, change a structural tag's colour, resize a column and Cancel. Reopen and verify the original colour.
 2. Stage a new tag with **+**, type another into the bottom row and mark two ordinary tags for deletion. Undo one, Save and verify the confirmation names only the remaining deletion. Reload and verify both creations and their observation counts.
 3. Move a tag to Designs, Save and find it from the Designs launcher. Hide a selected tag, Save, and check its selection and the deselection notice.
+4. On the IPS display, sort a column in Designs, hover a row and tab through the cells to check the contrast against both row colours. Compare with OLED if available.
+5. Type a new display name, stage it with **+** and rename it. Check that Upload name follows each edit. After saving, rename the tag again and check that Upload name stays fixed.
+6. Mark two tags for deletion and click Save. Press Escape, undo one deletion and click Save again. Check that the in-app dialog names only the remaining tag.
+7. Type a new tag name, click **×** and choose **Keep editing**. Check the name remains. Click outside the grid, choose **Discard** and reopen to check the draft has gone.
