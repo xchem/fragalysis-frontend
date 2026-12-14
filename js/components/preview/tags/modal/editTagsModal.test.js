@@ -90,6 +90,36 @@ describe('editable tag grid', () => {
     expect(button('Save').disabled).toBe(true);
   });
 
+  it('previews and sorts new upload names until the server supplies the saved value', async () => {
+    expect.hasAssertions();
+    mount();
+    open();
+    typeName(entry(), 'Zulu');
+    expect(entry().getByText('Zulu')).not.toBeNull();
+    fireEvent.click(button('Add tag'));
+    expect(entry().queryByText('Zulu')).toBeNull();
+    expect(row('Zulu').getByText('Zulu')).not.toBeNull();
+
+    fireEvent.click(button('Sort by Upload name'));
+    const body = screen.getByRole('table').tBodies[0];
+    expect(body.rows[body.rows.length - 1].getAttribute('aria-label')).toBe('Zulu');
+    typeName(row('Zulu'), 'Delta');
+    expect(row('Delta').getByText('Delta')).not.toBeNull();
+    expect(body.rows[body.rows.length - 1].getAttribute('aria-label')).toBe('Site 10');
+    expect(api).not.toHaveBeenCalled();
+
+    api.mockImplementationOnce(async request => ({
+      data: { ...JSON.parse(request.data), id: 20, upload_name: 'Server name' }
+    }));
+    fireEvent.click(button('Save'));
+    await screen.findByText('Changes saved.');
+    expect(JSON.parse(api.mock.calls[0][0].data).upload_name).toBeNull();
+    expect(row('Delta').getByText('Server name')).not.toBeNull();
+    typeName(row('Delta'), 'Renamed');
+    expect(row('Renamed').getByText('Server name')).not.toBeNull();
+    expect(row('Alpha').queryByText('Alpha')).toBeNull();
+  });
+
   it('preserves edits and focus across a parent refresh, sorts and resizes, then discards locally', async () => {
     expect.hasAssertions();
     const store = mount();
@@ -119,13 +149,62 @@ describe('editable tag grid', () => {
     fireEvent.click(button('Add tag'));
     fireEvent.click(button('Remove Temporary'));
     expect(screen.queryByRole('row', { name: 'Temporary' })).toBeNull();
-    window.confirm.mockReturnValueOnce(false);
     fireEvent.click(button('Cancel'));
+    const discard = screen.getByRole('alertdialog', { name: 'Discard unsaved tag changes?' });
+    expect(discard).toHaveAccessibleDescription('Changes to 1 tag will be lost.');
+    expect(button('Keep editing')).toHaveFocus();
+    fireEvent.click(button('Keep editing'));
     expect(row('Zulu').getByLabelText('Display name')).not.toBeNull();
     fireEvent.click(button('Cancel'));
+    fireEvent.click(button('Discard'));
     expect(screen.queryByRole('dialog')).toBeNull();
     open();
     expect(row('Alpha').getByLabelText('Display name').value).toBe('Alpha');
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('protects Designs drafts on close, Escape and backdrop clicks until Discard is chosen', () => {
+    expect.hasAssertions();
+    mount('rhs');
+    open();
+    const editor = screen.getByRole('dialog');
+    const close = button('Close tag editor');
+    const clickOutside = dialog => {
+      fireEvent.mouseDown(dialog.parentElement);
+      fireEvent.click(dialog.parentElement);
+    };
+    typeName(entry(), 'Staged');
+    fireEvent.click(button('Add tag'));
+    typeName(entry(), 'Unstaged');
+    fireEvent.click(button('Remove Design'));
+
+    act(() => close.focus());
+    fireEvent.click(close);
+    const discard = screen.getByRole('alertdialog', { name: 'Discard unsaved tag changes?' });
+    expect(discard).toHaveAccessibleDescription('Changes to 3 tags will be lost.');
+    fireEvent.keyDown(button('Keep editing'), { key: 'Escape' });
+    expect(close).toHaveFocus();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    clickOutside(screen.getByRole('alertdialog'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(button('Undo deletion of Design')).toBeInTheDocument();
+    expect(row('Staged').getByLabelText('Display name')).toHaveValue('Staged');
+    expect(entry().getByLabelText('Display name')).toHaveValue('Unstaged');
+
+    clickOutside(editor);
+    fireEvent.click(button('Discard'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    open();
+    expect(button('Remove Design')).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'Staged' })).toBeNull();
+    expect(entry().getByLabelText('Display name')).toHaveValue('');
+    fireEvent.click(button('Close tag editor'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.confirm).not.toHaveBeenCalled();
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -152,7 +231,38 @@ describe('editable tag grid', () => {
     expect(screen.queryByRole('row', { name: 'Site 10' })).toBeNull();
   });
 
-  it('validates the entry before any writes and confirms a group of deletes once, with Undo', async () => {
+  it('lists only remaining deletions after Undo and lets Escape return to the editor', async () => {
+    expect.hasAssertions();
+    mount();
+    open();
+    fireEvent.click(button('Remove Alpha'));
+    fireEvent.click(button('Remove Beta'));
+    fireEvent.click(button('Undo deletion of Alpha'));
+    const save = button('Save');
+    act(() => save.focus());
+    fireEvent.click(save);
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete this tag?' });
+    expect(dialog).toHaveAccessibleDescription('Beta');
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(cancel, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(save).toHaveFocus();
+    expect(button('Undo deletion of Beta')).not.toBeNull();
+    expect(api).not.toHaveBeenCalled();
+    expect(window.confirm).not.toHaveBeenCalled();
+
+    api.mockResolvedValueOnce({ data: '' });
+    fireEvent.click(save);
+    fireEvent.click(button('Delete'));
+    await screen.findByText('Changes saved.');
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls[0][0].method).toBe('DELETE');
+    expect(button('Remove Alpha')).not.toBeNull();
+    expect(screen.queryByRole('row', { name: 'Beta' })).toBeNull();
+  });
+
+  it('validates before prompting and keeps all drafts when cancelling a group deletion', async () => {
     expect.hasAssertions();
     mount();
     open();
@@ -168,19 +278,29 @@ describe('editable tag grid', () => {
         .getByLabelText('Display name')
         .getAttribute('aria-invalid')
     ).toBe('true');
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     typeName(entry(), 'Direct create');
-    window.confirm.mockReturnValueOnce(false);
     fireEvent.click(button('Save'));
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete 2 tags?' });
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map(item => item.textContent)
+    ).toStrictEqual(['Beta', 'Alpha']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(api).not.toHaveBeenCalled();
-    window.confirm.mockClear();
+    expect(entry().getByLabelText('Display name').value).toBe('Direct create');
+    expect(entry().getByLabelText('Hidden').checked).toBe(true);
+    expect(button('Undo deletion of Alpha')).not.toBeNull();
+    expect(button('Undo deletion of Beta')).not.toBeNull();
     api.mockImplementation(async request => ({
       data: request.method === 'POST' ? { ...JSON.parse(request.data), id: 10 } : ''
     }));
     fireEvent.click(button('Save'));
+    expect(api).not.toHaveBeenCalled();
+    fireEvent.click(button('Delete and save'));
     await screen.findByText('Changes saved.');
-    expect(window.confirm).toHaveBeenCalledTimes(1);
-    expect(window.confirm.mock.calls[0][0]).toMatch(/Beta[\s\S]*Alpha/);
+    expect(window.confirm).not.toHaveBeenCalled();
     expect(api.mock.calls.map(([r]) => r.method)).toStrictEqual(['DELETE', 'DELETE', 'POST']);
     expect(row('Direct create').getByLabelText('Hidden').checked).toBe(true);
     expect(entry().getByLabelText('Display name').value).toBe('');
@@ -206,6 +326,8 @@ describe('editable tag grid', () => {
       .mockResolvedValueOnce({ data: '' })
       .mockResolvedValueOnce({ data: {} });
     fireEvent.click(button('Save'));
+    expect(api).not.toHaveBeenCalled();
+    fireEvent.click(button('Delete and save'));
     expect(button('Save').disabled).toBe(true);
     fireEvent.click(button('Save'));
     await act(async () => finish());
