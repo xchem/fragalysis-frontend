@@ -44,8 +44,7 @@ const useStyles = makeStyles(theme => ({
     color: 'black',
     minHeight: BASE_ROW_HEIGHT,
     '& > td': {
-      padding: 0,
-      height: 'auto'
+      padding: 0
     },
     '& > td > div': {
       minHeight: BASE_ROW_HEIGHT
@@ -54,6 +53,12 @@ const useStyles = makeStyles(theme => ({
   cell: {
     overflow: 'hidden',
     verticalAlign: 'top'
+  },
+  // A table cell height acts as a minimum and lets its child fill the row.
+  // Keep the measured observation at its natural height so it can also shrink.
+  fillRow: {
+    height: 1,
+    '& > div': { height: '100%' }
   },
   siteOpenObservations: {
     // instead of coloring every specific part of border, just use inner shadow to fake it
@@ -481,7 +486,7 @@ const ObservationUnifiedView = memo(
               column.visible && (
                 <TableCell
                   key={column.name}
-                  className={classes.cell}
+                  className={classNames(classes.cell, { [classes.fillRow]: column.type !== COLUMN_TYPES.OBSERVATION })}
                   style={{ width: getColumnWidth(column.name), maxWidth: getColumnWidth(column.name) }}
                 >
                   {getProperView(column)}

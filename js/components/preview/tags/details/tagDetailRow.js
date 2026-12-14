@@ -1,11 +1,10 @@
 import React, { memo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { PLURAL_TO_SINGULAR } from '../../../../constants/constants';
 import TagView from '../tagView';
 import { getDefaultTagDiscoursePostText } from '../utils/tagUtils';
 import { updateTagProp } from '../redux/dispatchActions';
 import { useTagRowSelection } from './tagRowSelection';
-import { Button, Typography, Fab } from '@mui/material';
+import { Button, Fab } from '@mui/material';
 import { makeStyles } from '../../../../ui/styles';
 import { Forum } from '@mui/icons-material';
 import classNames from 'classnames';
@@ -17,7 +16,6 @@ import {
 } from '../../../../utils/discourse';
 import { appendToMolListToEdit, removeFromMolListToEdit } from '../../../../reducers/selection/actions';
 import { setOpenDiscourseErrorModal } from '../../../../reducers/api/actions';
-import { getCategoryById } from '../../molecule/redux/dispatchActions';
 import RichTooltip from '../../../tooltip/RichTooltip';
 
 const useStyles = makeStyles(theme => ({
@@ -77,13 +75,6 @@ const useStyles = makeStyles(theme => ({
   discourseButtonIcon: {
     width: '0.55em',
     height: '0.55em'
-  },
-  discoursePlaceholder: {
-    width: 16,
-    height: 16
-  },
-  text: {
-    lineHeight: 1.2
   }
 }));
 
@@ -98,12 +89,12 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection
   const targetName = useSelector(state => state.apiReducers.target_on_name);
   const { selected, handleTagClick } = useTagRowSelection(tag.id, selection);
   const allMolList = useSelector(state => state.apiReducers.all_mol_lists);
-  const tagList = useSelector(state => state.apiReducers.tagList);
+  const hasSelection = moleculesToEdit.some(mol => mol?.tags_set?.includes(tag.id));
 
   const handleSelectHits = () => {
     // Membership is only needed for this action, not while mounting every tag row.
     const allMoleculesOfTag = allMolList.filter(mol => mol.tags_set.some(id => id === tag.id));
-    if (hasSelectedMolecule(tag)) {
+    if (hasSelection) {
       // deselect all
       allMoleculesOfTag.forEach(mol => {
         if (moleculesToEditIds.includes(mol.id)) {
@@ -120,28 +111,10 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection
     }
   };
 
-  const hasSelectedMolecule = () => {
-    let result = false;
-    for (let i = 0; i < moleculesToEdit.length; i++) {
-      const mol = moleculesToEdit[i];
-      if (mol.tags_set.some(id => id === tag.id)) {
-        result = true;
-        break;
-      }
-    }
-    return result;
-  };
-
-  const getTagCategoryName = () => {
-    const category = dispatch(getCategoryById(tag.category))?.category;
-    return PLURAL_TO_SINGULAR.hasOwnProperty(category) ? PLURAL_TO_SINGULAR[category] : category;
-  };
-
   return (
     <>
       {/* TagView Chip */}
       <TagView
-        tags={tagList}
         key={`tag-item-editor${tag.id}`}
         tag={tag}
         selected={selected}
@@ -152,28 +125,22 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection
         isTagEditor={true}
       ></TagView>
 
-      {/* category */}
-      <RichTooltip path="tagCategory" values={{ tagCategory: getTagCategoryName() }}>
-        <Typography className={classes.text} variant="body2" noWrap>
-          {getTagCategoryName()}
-        </Typography>
-      </RichTooltip>
       {/* select hits button */}
-      <RichTooltip path={hasSelectedMolecule() ? 'selectHits.unselectHits' : 'selectHits.selectHits'}>
+      <RichTooltip path={hasSelection ? 'selectHits.unselectHits' : 'selectHits.selectHits'}>
         <Button
           variant="outlined"
           className={classNames(classes.contColButton, {
-            [classes.contColButtonSelected]: hasSelectedMolecule(),
+            [classes.contColButtonSelected]: hasSelection,
             [classes.contColButtonHalfSelected]: false
           })}
           onClick={() => handleSelectHits()}
           disabled={false}
         >
-          {hasSelectedMolecule() ? 'Unselect' : 'Select'} {itemLabelPlural}
+          {hasSelection ? 'Unselect' : 'Select'} {itemLabelPlural}
         </Button>
       </RichTooltip>
 
-      {showDiscourseButton ? (
+      {showDiscourseButton && (
         <RichTooltip path="discourseLink">
           {/* Tooltip should not have disabled element as a direct child */}
           <>
@@ -204,25 +171,7 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection
             </Fab>
           </>
         </RichTooltip>
-      ) : (
-        <div className={classes.discoursePlaceholder} aria-hidden="true"></div>
       )}
-
-      {/* user */}
-      <Typography className={classes.text} variant="body2">
-        {tag.user_id}
-      </Typography>
-
-      {/* date */}
-      <Typography className={classes.text} variant="body2" noWrap>
-        {navigator.language
-          ? new Date(tag.create_date).toLocaleDateString(navigator.language)
-          : new Date(tag.create_date).toLocaleDateString()}
-      </Typography>
-      {/* </TableCell> */}
-
-      {/* edit button */}
-      <div></div>
     </>
   );
 });

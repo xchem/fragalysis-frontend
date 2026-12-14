@@ -47,6 +47,8 @@ describe('tag details initialization', () => {
         </ThemeProvider>
       </Provider>
     );
+    expect(rowRender).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Uncategorised' }));
     const original = rowRender.mock.calls[rowRender.mock.calls.length - 1][0].moleculesToEdit;
     expect(original).toStrictEqual([second, first, second, undefined]);
     const modeSwitch = screen.getAllByRole('switch')[0];

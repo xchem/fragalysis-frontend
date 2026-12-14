@@ -23,8 +23,10 @@ jest.mock('./observationUnifiedView', () => {
     mockRowRender(props.data.id);
     return (
       <tr>
-        <td data-testid={`row-${props.data.id}`}>
+        <td data-testid={`row-${props.data.id}`} data-image-height={props.displayImageHeight}>
           {String(props.L)}
+          <button onClick={() => props.onDetailHeightChange(props.data.id, 80.5)}>Wrap {props.data.id}</button>
+          <button onClick={() => props.onDetailHeightChange(props.data.id, 54)}>Fit {props.data.id}</button>
           <button onClick={() => props.onPoseTransfer?.(props.data)}>Transfer {props.data.id}</button>
         </td>
       </tr>
@@ -71,6 +73,30 @@ const ConnectedTable = () => {
 };
 
 describe('pose table row props', () => {
+  it('sizes each molecule to its own observation when a long name wraps and shrinks again', () => {
+    expect.hasAssertions();
+    const store = legacy_createStore(combineReducers({ selectionReducers, apiReducers }));
+    render(
+      <Provider store={store}>
+        <ThemeProvider theme={getTheme()}>
+          <ConnectedTable />
+        </ThemeProvider>
+      </Provider>
+    );
+    fireEvent.click(screen.getByText('Fit 100'));
+    fireEvent.click(screen.getByText('Fit 200'));
+    mockRowRender.mockClear();
+    fireEvent.click(screen.getByText('Wrap 200'));
+    expect(screen.getByTestId('row-100')).toHaveAttribute('data-image-height', '54');
+    expect(screen.getByTestId('row-200')).toHaveAttribute('data-image-height', '81');
+    expect(mockRowRender).not.toHaveBeenCalledWith(100);
+    mockRowRender.mockClear();
+    fireEvent.click(screen.getByText('Wrap 200'));
+    expect(mockRowRender).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Fit 200'));
+    expect(screen.getByTestId('row-200')).toHaveAttribute('data-image-height', '54');
+  });
+
   it.each([
     ['hit', viewConfig, undefined, 150],
     ['design', { ...RHS_OBSERVATION_VIEW_CONFIG, ...detailColumns }, { controlsWidth: 38 }, 172]

@@ -19,6 +19,7 @@ const useStyles = makeStyles(theme => ({
     width: '100%',
     height: '100%',
     '& svg': {
+      display: 'block',
       width: '100%',
       height: '100%'
     }
@@ -53,30 +54,17 @@ export const ImageView = memo(
     const [moleculeTooltipOpen, setMoleculeTooltipOpen] = useState(false);
     const classes = useStyles();
 
-    const svg_image = (
-      <SVGInline
-        component="div"
-        svg={img_data}
-        className={classes.moleculeSvg}
-        style={{
-          height: `${displayImageHeight}px`,
-          width: `${displayImageWidth}px`
-        }}
-      />
-    );
-
     return (
       <div
         style={{
           ...current_style,
-          width: displayImageWidth,
-          height: displayImageHeight
+          width: displayImageWidth
         }}
         className={classes.image}
         onClick={() => setMoleculeTooltipOpen(true)}
         ref={moleculeImgRef}
       >
-        {svg_image}
+        <SVGInline component="div" svg={img_data} className={classes.moleculeSvg} />
         <div className={classes.imageActions}>
           {warningIconVisible && (
             <RichTooltip path="warning">

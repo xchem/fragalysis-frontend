@@ -1,23 +1,15 @@
-import React, { memo, useRef, useEffect, useCallback, useState, useMemo, useContext } from 'react';
+import React, { memo, useRef, useCallback, useState, useMemo, useContext, useId } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { Switch, Typography, IconButton, GridLegacy as Grid, FormControlLabel, CircularProgress } from '@mui/material';
 import { makeStyles } from '../../../../ui/styles';
 import { Panel } from '../../../common/Surfaces/Panel';
 import TagDetailRow from './tagDetailRow';
 import TagGridRows from './tagGridRows';
-import {
-  compareTagsAsc,
-  compareTagsDesc,
-  compareTagsByCategoryAsc,
-  compareTagsByCategoryDesc,
-  compareTagsByCreatorAsc,
-  compareTagsByCreatorDesc,
-  compareTagsByDateAsc,
-  compareTagsByDateDesc,
-  getCategoriesToBeRemovedFromTagDetails
-} from '../utils/tagUtils';
-import { UnfoldMore, KeyboardArrowDown, KeyboardArrowUp } from '@mui/icons-material';
-import classNames from 'classnames';
+import { compareTagsAsc, compareTagsDesc, getCategoriesToBeRemovedFromTagDetails } from '../utils/tagUtils';
+import { categoryColour } from '../modal/tagGridDraft';
+import { getFontColorByBackgroundColor } from '../../../../utils/colors';
+import { getAllSelectedTags } from '../../molecule/redux/selectors';
+import { UnfoldMore, KeyboardArrowDown, KeyboardArrowUp, KeyboardArrowRight } from '@mui/icons-material';
 import SearchField from '../../../common/Components/SearchField';
 import { setPanelsExpanded } from '../../../../reducers/layout/actions';
 import { withStyles } from '../../../../ui/styles';
@@ -33,13 +25,55 @@ export const heightOfBody = '172px';
 export const defaultHeaderPadding = 15;
 
 const useStyles = makeStyles(theme => ({
-  containerExpanded: {
+  body: {
     display: 'flex',
     flexDirection: 'column',
-    overflow: 'auto',
+    height: '100%',
+    minHeight: 0
+  },
+  groups: {
+    overflowY: 'auto',
+    minHeight: 0,
+    padding: '2px 3px 4px',
+    scrollbarGutter: 'stable'
+  },
+  category: {
+    '& + &': { marginTop: 4 }
+  },
+  categoryButton: {
+    display: 'grid',
+    gridTemplateColumns: '1fr auto 1fr',
+    alignItems: 'center',
     width: '100%',
-    justifyContent: 'space-between',
-    paddingTop: '5px'
+    minHeight: 24,
+    padding: '1px 7px',
+    border: '1px solid rgba(0,0,0,0.65)',
+    borderRadius: 14,
+    font: 'inherit',
+    fontSize: theme.typography.pxToRem(14),
+    fontWeight: 500,
+    overflowWrap: 'anywhere',
+    cursor: 'pointer',
+    '&:hover': { boxShadow: 'inset 0 0 0 1px currentColor' },
+    '&:focus-visible': { outline: '2px solid ' + theme.palette.primary.main, outlineOffset: 1 }
+  },
+  count: {
+    justifySelf: 'end',
+    fontSize: theme.typography.pxToRem(12),
+    fontVariantNumeric: 'tabular-nums'
+  },
+  list: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 108px',
+    gap: '3px 10px',
+    alignItems: 'center',
+    padding: '4px 6px 1px 10px'
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 112px), 1fr))',
+    gap: 4,
+    padding: '4px 6px 1px 10px'
   },
   tagActions: {
     gap: theme.spacing(0.5),
@@ -48,55 +82,32 @@ const useStyles = makeStyles(theme => ({
       letterSpacing: 'normal'
     }
   },
-  tagListWrapper: {
-    overflowY: 'auto',
-    overflowX: 'hidden',
-    height: '100%'
-  },
-  newTagRow: {
-    maxHeight: '42px'
+  columnLabel: {
+    display: 'flex',
+    alignItems: 'center',
+    paddingLeft: 4,
+    minHeight: 25,
+    '& button': { padding: 2 }
   },
   sortButton: {
     width: '0.75em',
     height: '0.75em'
   },
-  container: {
-    display: 'grid',
-    gridTemplateColumns: '210px 65px 80px min-content 20px min-content auto',
-    alignItems: 'center',
-    gap: 1
-  },
-  columnLabel: {
-    display: 'flex'
-  },
-  dateLabel: {
-    gridColumn: '6'
-  },
   search: {
-    width: 140,
-    paddingTop: '5px'
+    width: 116
   },
   columnTitle: {
     fontSize: theme.typography.pxToRem(13)
   },
-  columnTitleGrid: {
-    fontSize: theme.typography.pxToRem(13),
-    position: 'center'
-  },
   tagModeSwitch: {
-    width: 32, // Should be adjusted if a label for the switch changes
-    // justify: 'flex-end',
-    marginRight: '90px',
-    marginLeft: '-10px'
+    margin: 0,
+    '& .MuiFormControlLabel-label': { fontSize: theme.typography.pxToRem(13) }
   },
   headerContainer: {
-    marginRight: '0px',
-    paddingLeft: '0px',
-    paddingRight: '0px',
-    justifyContent: 'flex-end',
-    minHeight: '100%',
+    display: 'flex',
+    gap: theme.spacing(0.5),
     alignItems: 'center',
-    flexWrap: 'nowrap'
+    height: theme.spacing(3)
   },
   contColButton: {
     minWidth: 'fit-content',
@@ -147,10 +158,69 @@ const TagModeSwitch = withStyles({
   track: {}
 })(Switch);
 
+const categoryLabels = {
+  CanonSites: 'Site',
+  Crystalforms: 'Crystal form',
+  Quatassemblies: 'Quaternary assembly',
+  DataTypes: 'Data type'
+};
+
+// Site and Crystal form share an API colour. Only the group headings use this palette.
+const headingColours = {
+  'Data type': '#B4E3A2',
+  Site: '#E4A0DD',
+  'Crystal form': '#FFCC00',
+  Other: '#DCE4F3'
+};
+
+function TagGroup({ group, search, selectedIds, grid, classes, children }) {
+  const [expanded, setExpanded] = useState(false);
+  const [collapsedSearch, setCollapsedSearch] = useState(null);
+  const id = useId();
+  const { category, tags } = group;
+  if (!tags.length) return null;
+
+  // Searching temporarily reveals matches without changing the user's normal expansion choices.
+  const open = search ? collapsedSearch !== search : expanded;
+  const toggle = () => (search ? setCollapsedSearch(open ? search : null) : setExpanded(!expanded));
+  const label = categoryLabels[category?.category] || category?.category || 'Uncategorised';
+  const colour = headingColours[label] || categoryColour(category);
+  const selected = tags.filter(tag => selectedIds.has(tag.id)).length;
+
+  return (
+    <div className={classes.category}>
+      <button
+        type="button"
+        className={classes.categoryButton}
+        style={{ backgroundColor: colour, color: getFontColorByBackgroundColor(colour) }}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={label}
+        aria-describedby={id + '-count'}
+        onClick={toggle}
+      >
+        {open ? <KeyboardArrowDown fontSize="small" /> : <KeyboardArrowRight fontSize="small" />}
+        {label}
+        <span className={classes.count} aria-hidden="true">
+          {selected ? selected + ' / ' : ''}
+          {tags.length}
+        </span>
+      </button>
+      <span id={id + '-count'} hidden>
+        {selected} of {tags.length} selected
+      </span>
+      <div id={id} hidden={!open}>
+        {open && <div className={grid ? classes.grid : classes.list}>{tags.map(children)}</div>}
+      </div>
+    </div>
+  );
+}
+
 const TagDetails = memo(
   ({
     expandHandler = null,
     preTagList,
+    selectTags = getAllSelectedTags,
     panelLayoutItemName,
     TagDetailRowComponent = TagDetailRow,
     itemLabelPlural = 'hits',
@@ -170,54 +240,39 @@ const TagDetails = memo(
   }) => {
     const classes = useStyles();
     const ref = useRef(null);
-    const elementRef = useRef(null);
     const dispatch = useDispatch();
-    const [sortSwitch, setSortSwitch] = useState(0);
-
+    const [sortDirection, setSortDirection] = useState(null);
     const { moleculesAndTagsAreLoading } = useContext(LoadingContext);
-
-    // Tag filtering state is now injected via props for side-specificity
+    const targetId = useSelector(state => state.apiReducers.target_on);
     const tagCategories = useSelector(state => state.apiReducers.categoryList);
-    const selectedTagList = useSelector(state => state.selectionReducers.selectedTagList);
-
-    const [tagList, setTagList] = useState([]);
-    const [selectAll, setSelectAll] = useState(true);
+    const selectedTags = useSelector(selectTags);
+    const selectedIds = useMemo(() => new Set(selectedTags.map(tag => tag.id)), [selectedTags]);
     const [showEditTagsModal, setShowEditTagsModal] = useState(false);
-    const [tagSearch, setTagSearch] = useState({ key: searchResetKey, value: null });
-    const searchString = tagSearch.key === searchResetKey ? tagSearch.value : null;
-    const setSearchString = useCallback(value => setTagSearch({ key: searchResetKey, value }), [searchResetKey]);
+    const [tagSearch, setTagSearch] = useState(null);
+    const searchKey = `${targetId}-${searchResetKey}`;
+    const search = tagSearch?.key === searchKey && tagSearch.value ? tagSearch : null;
+    const setSearchString = useCallback(value => setTagSearch({ key: searchKey, value }), [searchKey]);
 
-    const [allTagsAreSelected, setAllTagsAreSelected] = useState(false);
+    const tagList = useMemo(() => {
+      const excluded = new Set(getCategoriesToBeRemovedFromTagDetails(tagCategories).map(category => category.id));
+      return preTagList
+        .filter(tag => tag.hidden !== true && !tag.additional_info?.downloadName && !excluded.has(tag.category))
+        .sort(sortDirection === 'desc' ? compareTagsDesc : compareTagsAsc);
+    }, [preTagList, tagCategories, sortDirection]);
+    const allTagsAreSelected = tagList.length > 0 && tagList.every(tag => selectedIds.has(tag.id));
 
-    useEffect(() => {
-      if (tagList.length === selectedTagList.length) {
-        setAllTagsAreSelected(true);
-      } else {
-        setAllTagsAreSelected(false);
-      }
-    }, [tagList, selectedTagList]);
-
-    const filteredTagList = useMemo(() => {
-      if (searchString) {
-        return tagList.filter(tag => tag.tag.toLowerCase().includes(searchString.toLowerCase()));
-      }
-      return tagList;
-    }, [searchString, tagList]);
-
-    useEffect(() => {
-      const categoriesToRemove = getCategoriesToBeRemovedFromTagDetails(tagCategories);
-      const newTagList = preTagList.filter(t => {
-        if (t.hidden === true || t.additional_info?.downloadName || categoriesToRemove.some(c => c.id === t.category)) {
-          return false;
-        } else {
-          return true;
+    const groups = useMemo(() => {
+      const categories = new Map(tagCategories.map(category => [category.id, category]));
+      const byId = new Map();
+      const query = search?.value.toLowerCase();
+      for (const tag of tagList) {
+        if (!byId.has(tag.category)) {
+          byId.set(tag.category, { id: tag.category, category: categories.get(tag.category), tags: [] });
         }
-      });
-      setTagList([...newTagList].sort(compareTagsAsc));
-      return () => {
-        setTagList([]);
-      };
-    }, [panelLayoutItemName, preTagList, tagCategories]);
+        if (!query || tag.tag.toLowerCase().includes(query)) byId.get(tag.category).tags.push(tag);
+      }
+      return [...byId.values()];
+    }, [tagCategories, tagList, search]);
 
     const moleculesToEditIds = useSelector(state => state.selectionReducers.moleculesToEdit);
     const allMolecules = useSelector(state => state.apiReducers.all_mol_lists);
@@ -232,91 +287,9 @@ const TagDetails = memo(
       return moleculesToEditIds.map(id => byId.get(id));
     }, [allMolecules, moleculesToEditIds]);
 
-    /*const moleculesToEditIds = useSelector(state => state.selectionReducers.moleculesToEdit);
-  const [moleculesToEdit, setMoleculesToEdit] = useState([]);
-  useEffect(() => {
-    if (moleculesToEditIds && moleculesToEditIds.length > 0 && !(moleculesToEditIds.length === 1 && moleculesToEditIds[0] === null)) {
-      setMoleculesToEdit(moleculesToEditIds.map(id => dispatch(getMoleculeForId(id))));
-    } else {
-      setMoleculesToEdit([]);
-    }
-    return () => { setMoleculesToEdit([]) };
-  }, [moleculesToEditIds, dispatch]);*/
-
-    const offsetName = 10;
-    const offsetCategory = 20;
-    const offsetCreator = 30;
-    const offsetDate = 40;
-    const handleHeaderSort = useCallback(
-      type => {
-        switch (type) {
-          case 'name':
-            if (sortSwitch === offsetName + 1) {
-              // change direction
-              setTagList([...tagList].sort(compareTagsAsc));
-              setSortSwitch(sortSwitch + 1);
-            } else if (sortSwitch === offsetName + 2) {
-              // reset sort
-              setTagList([...tagList].sort(compareTagsAsc));
-              setSortSwitch(0);
-            } else {
-              // start sorting
-              setTagList([...tagList].sort(compareTagsDesc));
-              setSortSwitch(offsetName + 1);
-            }
-            break;
-          case 'category':
-            if (sortSwitch === offsetCategory + 1) {
-              // change direction
-              setTagList([...tagList].sort(compareTagsByCategoryAsc));
-              setSortSwitch(sortSwitch + 1);
-            } else if (sortSwitch === offsetCategory + 2) {
-              // reset sort
-              setTagList([...tagList].sort(compareTagsAsc));
-              setSortSwitch(0);
-            } else {
-              // start sorting
-              setTagList([...tagList].sort(compareTagsByCategoryDesc));
-              setSortSwitch(offsetCategory + 1);
-            }
-            break;
-          case 'creator':
-            if (sortSwitch === offsetCreator + 1) {
-              // change direction
-              setTagList([...tagList].sort(compareTagsByCreatorAsc));
-              setSortSwitch(sortSwitch + 1);
-            } else if (sortSwitch === offsetCreator + 2) {
-              // reset sort
-              setTagList([...tagList].sort(compareTagsAsc));
-              setSortSwitch(0);
-            } else {
-              // start sorting
-              setTagList([...tagList].sort(compareTagsByCreatorDesc));
-              setSortSwitch(offsetCreator + 1);
-            }
-            break;
-          case 'date':
-            if (sortSwitch === offsetDate + 1) {
-              // change direction
-              setTagList([...tagList].sort(compareTagsByDateAsc));
-              setSortSwitch(sortSwitch + 1);
-            } else if (sortSwitch === offsetDate + 2) {
-              // reset sort
-              setTagList([...tagList].sort(compareTagsAsc));
-              setSortSwitch(0);
-            } else {
-              // start sorting
-              setTagList([...tagList].sort(compareTagsByDateDesc));
-              setSortSwitch(offsetDate + 1);
-            }
-            break;
-          default:
-            // tagList = tagList.sort(compareTagsAsc);
-            break;
-        }
-      },
-      [sortSwitch, tagList]
-    );
+    const handleHeaderSort = () => {
+      setSortDirection(current => (current === 'desc' ? 'asc' : current === 'asc' ? null : 'desc'));
+    };
 
     const filteringModeSwitched = () => {
       onTagFilteringModeChange(!tagFilteringMode);
@@ -333,19 +306,14 @@ const TagDetails = memo(
 
     const handleShowUntaggedMoleculesButton = () => {
       onDisplayAllMoleculesChange(false);
-      setSelectAll(true);
       onClearAllTags();
       onDisplayUntaggedMoleculesChange(!displayUntaggedMolecules);
     };
 
-    const handleSelectionButton = tagsToSelect => {
+    const handleSelectionButton = () => {
       onDisplayUntaggedMoleculesChange(false);
-      if (selectAll) {
-        onSelectAllTags(tagsToSelect);
-      } else {
-        onClearAllTags();
-      }
-      setSelectAll(!selectAll);
+      if (allTagsAreSelected) onClearAllTags();
+      else onSelectAllTags(tagList);
     };
 
     const handleEditTagsButton = () => {
@@ -367,54 +335,45 @@ const TagDetails = memo(
           [dispatch, expandHandler, panelLayoutItemName]
         )}
         headerActions={[
-          <Grid container className={classes.headerContainer}>
-            <Grid item xs={4}>
-              <RichTooltip path={tagFilteringMode ? 'mode.intersection' : 'mode.union'}>
-                <FormControlLabel
-                  className={classes.tagModeSwitch}
-                  classes={{ label: classes.tagLabel }}
-                  control={
-                    <TagModeSwitch
-                      checked={tagFilteringMode}
-                      onChange={filteringModeSwitched}
-                      name="tag-filtering-mode"
-                      size="small"
-                    />
-                  }
-                  label={tagFilteringMode ? 'Intersection' : 'Union'}
-                />
-              </RichTooltip>
-            </Grid>
-            <Grid item xs={4}>
-              <RichTooltip path={tagDetailView ? 'view.list' : 'view.grid'}>
-                <FormControlLabel
-                  className={classes.tagModeSwitch}
-                  classes={{ label: classes.tagLabel }}
-                  control={
-                    <TagModeSwitch
-                      checked={tagDetailView}
-                      onChange={viewModeSwitched}
-                      name="tag-filtering-mode"
-                      size="small"
-                    />
-                  }
-                  label={tagDetailView ? 'Grid' : 'List'}
-                />
-              </RichTooltip>
-            </Grid>
-            <Grid item xs={4}>
-              <SearchField
-                className={classes.search}
-                id="search-tag-details"
-                onChange={setSearchString}
-                resetKey={searchResetKey}
+          <div className={classes.headerContainer}>
+            <RichTooltip path={tagFilteringMode ? 'mode.intersection' : 'mode.union'}>
+              <FormControlLabel
+                className={classes.tagModeSwitch}
+                control={
+                  <TagModeSwitch
+                    checked={tagFilteringMode}
+                    onChange={filteringModeSwitched}
+                    name="tag-filtering-mode"
+                    size="small"
+                  />
+                }
+                label={tagFilteringMode ? 'Intersection' : 'Union'}
               />
-            </Grid>
-            <Grid item xs={4}></Grid>
-          </Grid>
+            </RichTooltip>
+            <RichTooltip path={tagDetailView ? 'view.list' : 'view.grid'}>
+              <FormControlLabel
+                className={classes.tagModeSwitch}
+                control={
+                  <TagModeSwitch
+                    checked={tagDetailView}
+                    onChange={viewModeSwitched}
+                    name="tag-filtering-mode"
+                    size="small"
+                  />
+                }
+                label={tagDetailView ? 'Grid' : 'List'}
+              />
+            </RichTooltip>
+            <SearchField
+              className={classes.search}
+              id={panelLayoutItemName + '-search'}
+              onChange={setSearchString}
+              resetKey={searchKey}
+            />
+          </div>
         ]}
       >
-        <div>
+        <div className={classes.body}>
           <Grid container justifyContent="center" alignItems="center" className={classes.tagActions}>
             <Grid item>
               <Button
@@ -446,12 +405,13 @@ const TagDetails = memo(
             </Grid>
             <Grid item>
               <Button
-                onClick={() => handleSelectionButton(tagList)}
+                onClick={handleSelectionButton}
                 disabled={false}
                 color="inherit"
                 variant="text"
                 size="small"
                 data-id="tagSelectionButton"
+                aria-pressed={allTagsAreSelected}
                 className={!allTagsAreSelected ? classes.contColButton : classes.contColButtonSelected}
               >
                 Select all tags
@@ -472,179 +432,68 @@ const TagDetails = memo(
                   </Button>
                 </Grid>
                 <TooltipPathProvider path="editModal">
-                  <EditTagsModal open={showEditTagsModal} setOpenDialog={setShowEditTagsModal} metaCategory={metaCategory} />
+                  <EditTagsModal
+                    open={showEditTagsModal}
+                    setOpenDialog={setShowEditTagsModal}
+                    metaCategory={metaCategory}
+                  />
                 </TooltipPathProvider>
               </>
             )}
           </Grid>
-        </div>
-        <div ref={elementRef} className={classes.containerExpanded} style={{ height: tagDetailView ? '89%' : '93%' }}>
-          {tagDetailView ? (
-            <>
-              <div className={classes.container} id="tagName">
-                {/* START grid view */}
-                {/* tag name */}
-                <div className={classes.columnLabel}>
-                  <Typography className={classes.columnTitleGrid} variant="inherit">
-                    Tag name
-                  </Typography>
-                  <IconButton size="small" onClick={() => handleHeaderSort('name')}>
-                    <RichTooltip path="sort" className={classes.sortButton}>
-                      {[1, 2].includes(sortSwitch - offsetName) ? (
-                        sortSwitch % offsetName < 2 ? (
-                          <KeyboardArrowDown />
-                        ) : (
-                          <KeyboardArrowUp />
-                        )
-                      ) : (
-                        <UnfoldMore />
-                      )}
-                    </RichTooltip>
-                  </IconButton>
-                </div>
-              </div>
-
-              <Grid container spacing={0} style={{ marginBottom: 'auto' }}>
-                {filteredTagList &&
-                  filteredTagList.map((tag, idx) => {
-                    return (
-                      <Grid
-                        item
-                        key={idx}
-                        style={{
-                          verticalAlign: 'bottom',
-                          display: 'contents',
-                          justifyContent: 'center',
-                          height: '100%',
-                          alignItems: 'center'
-                        }}
-                      >
-                        <TagGridRowsComponent
-                          tag={tag}
-                          moleculesToEditIds={moleculesToEditIds}
-                          moleculesToEdit={moleculesToEdit}
-                          key={tag.id}
-                        />
-                      </Grid>
-                    );
-                  })}
-                {moleculesAndTagsAreLoading && (
-                  <Grid container direction="row" justifyContent="center">
-                    <Grid item>
-                      <CircularProgress />
-                    </Grid>
-                  </Grid>
+          <div className={classes.columnLabel}>
+            <Typography className={classes.columnTitle} variant="subtitle1">
+              Tag name
+            </Typography>
+            <IconButton size="small" aria-label="Sort by tag name" onClick={handleHeaderSort}>
+              <RichTooltip path="sort" className={classes.sortButton}>
+                {sortDirection === 'desc' ? (
+                  <KeyboardArrowDown />
+                ) : sortDirection === 'asc' ? (
+                  <KeyboardArrowUp />
+                ) : (
+                  <UnfoldMore />
                 )}
-              </Grid>
-            </>
-          ) : (
-            <div className={classes.container} id="tagName">
-              {/* tag name */}
-              <div className={classes.columnLabel}>
-                <Typography className={classes.columnTitle} variant="subtitle1">
-                  Tag name
-                </Typography>
-                <IconButton size="small" onClick={() => handleHeaderSort('name')}>
-                  <RichTooltip path="sort" className={classes.sortButton}>
-                    {[1, 2].includes(sortSwitch - offsetName) ? (
-                      sortSwitch % offsetName < 2 ? (
-                        <KeyboardArrowDown />
-                      ) : (
-                        <KeyboardArrowUp />
-                      )
-                    ) : (
-                      <UnfoldMore />
-                    )}
-                  </RichTooltip>
-                </IconButton>
-              </div>
-
-              {/* category */}
-              <div className={classNames(classes.columnLabel, classes.categoryLabel)}>
-                <Typography className={classes.columnTitle} variant="subtitle1">
-                  Category
-                </Typography>
-                <IconButton size="small" onClick={() => handleHeaderSort('category')}>
-                  <RichTooltip path="sort" className={classes.sortButton}>
-                    {[1, 2].includes(sortSwitch - offsetCategory) ? (
-                      sortSwitch % offsetCategory < 2 ? (
-                        <KeyboardArrowDown />
-                      ) : (
-                        <KeyboardArrowUp />
-                      )
-                    ) : (
-                      <UnfoldMore />
-                    )}
-                  </RichTooltip>
-                </IconButton>
-              </div>
-
-              {/* creator */}
-              <div className={classNames(classes.columnLabel, classes.creatorLabel)}>
-                <Typography className={classes.columnTitle} variant="subtitle1">
-                  Creator
-                </Typography>
-                <IconButton size="small" onClick={() => handleHeaderSort('creator')}>
-                  <RichTooltip path="sort" className={classes.sortButton}>
-                    {[1, 2].includes(sortSwitch - offsetCreator) ? (
-                      sortSwitch % offsetCreator < 2 ? (
-                        <KeyboardArrowDown />
-                      ) : (
-                        <KeyboardArrowUp />
-                      )
-                    ) : (
-                      <UnfoldMore />
-                    )}
-                  </RichTooltip>
-                </IconButton>
-              </div>
-
-              {/* date */}
-              <div className={classNames(classes.columnLabel, classes.dateLabel)}>
-                <Typography className={classes.columnTitle} variant="subtitle1">
-                  Date
-                </Typography>
-                <IconButton size="small" onClick={() => handleHeaderSort('date')}>
-                  <RichTooltip path="sort" className={classes.sortButton}>
-                    {[1, 2].includes(sortSwitch - offsetDate) ? (
-                      sortSwitch % offsetDate < 2 ? (
-                        <KeyboardArrowDown />
-                      ) : (
-                        <KeyboardArrowUp />
-                      )
-                    ) : (
-                      <UnfoldMore />
-                    )}
-                  </RichTooltip>
-                </IconButton>
-              </div>
-              <div></div>
-
-              {filteredTagList &&
-                filteredTagList.map((tag, idx) => {
-                  return (
+              </RichTooltip>
+            </IconButton>
+          </div>
+          <div className={classes.groups}>
+            {search && !moleculesAndTagsAreLoading && !groups.some(group => group.tags.length) && (
+              <Typography role="status" variant="body2">
+                No matching tags
+              </Typography>
+            )}
+            {groups.map(group => (
+              <TagGroup
+                key={targetId + '-' + group.id}
+                group={group}
+                search={search}
+                selectedIds={selectedIds}
+                grid={tagDetailView}
+                classes={classes}
+              >
+                {tag =>
+                  tagDetailView ? (
+                    <TagGridRowsComponent key={tag.id} tag={tag} />
+                  ) : (
                     <TagDetailRowComponent
+                      key={tag.id}
                       itemLabelPlural={itemLabelPlural}
                       tag={tag}
                       moleculesToEditIds={moleculesToEditIds}
                       moleculesToEdit={moleculesToEdit}
-                      key={tag.id}
                     />
-                  );
-                })}
-              {moleculesAndTagsAreLoading && (
-                <Grid container direction="row" justifyContent="center" style={{ gridColumn: '1 / -1' }}>
-                  <Grid item>
-                    <CircularProgress />
-                  </Grid>
-                </Grid>
-              )}
-            </div>
-          )}
+                  )
+                }
+              </TagGroup>
+            ))}
+            {moleculesAndTagsAreLoading && (
+              <Grid container justifyContent="center">
+                <CircularProgress />
+              </Grid>
+            )}
+          </div>
         </div>
-        {/* <div style={{ paddingBottom: resizableLayout === true ? '17px' : '0px' }}>
-        <NewTagDetailRow moleculesToEditIds={moleculesToEditIds} moleculesToEdit={moleculesToEdit} />
-      </div> */}
       </Panel>
     );
   }
