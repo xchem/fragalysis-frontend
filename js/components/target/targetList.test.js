@@ -113,6 +113,42 @@ const confirmDownload = async () => {
 };
 
 describe('landing target details and downloads', () => {
+  it.each(['Public targets', 'Private targets'])('drags each divider in %s independently', async title => {
+    expect.hasAssertions();
+    renderList([makeTarget(1)], { title, authRequired: title === 'Private targets' });
+    await screen.findByRole('link', { name: blogs[0].title });
+    const table = screen.getByRole('table', { name: 'a dense table' });
+    const headers = Array.from(table.tHead.rows[0].cells);
+    const expected = headers.map((header, index) => {
+      const initialWidth = 80 + index;
+      jest.spyOn(header, 'getBoundingClientRect').mockImplementation(() => ({
+        width: parseFloat(table.querySelectorAll('col')[index]?.style.width) || initialWidth
+      }));
+      return initialWidth;
+    });
+    const dividers = within(table.tHead).getAllByRole('separator');
+    expect(dividers).toHaveLength(9);
+    const columnWidths = () => Array.from(table.querySelectorAll('col'), col => parseFloat(col.style.width));
+    for (const [index, divider] of dividers.entries()) {
+      const column = index * 2;
+      expect(divider).toHaveAccessibleName(`Resize ${headers[column].textContent} column`);
+      // jsdom does not implement pointer capture. Dispatch the events to the captured divider.
+      divider.setPointerCapture = () => {};
+      const pointer = (type, clientX) =>
+        fireEvent(divider, Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 }));
+      pointer('pointerdown', 320);
+      pointer('pointermove', 345);
+      expected[column] += 25;
+      expect(columnWidths()).toStrictEqual(expected);
+      pointer('pointermove', 120);
+      expected[column] = 48;
+      expect(columnWidths()).toStrictEqual(expected);
+      pointer('lostpointercapture', 120);
+      pointer('pointermove', 350);
+      expect(columnWidths()).toStrictEqual(expected);
+    }
+  });
+
   it('expands public and private details with a blog title and overview, preserving links and aliases', async () => {
     expect.hasAssertions();
     jest.clearAllMocks();

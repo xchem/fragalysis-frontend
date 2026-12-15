@@ -15,7 +15,6 @@ import {
   appendToListOfSnapshots,
   appendToSnapshotsCreatedThisSession,
   setDisableRedirect,
-  setIsLoadingListOfSnapshots,
   setIsLoadingSnapshotDialog,
   setListOfSnapshots,
   setOpenSnapshotSavingDialog,
@@ -41,14 +40,8 @@ import {
 import { reloadNglViewFromSnapshot } from '../../../reducers/ngl/dispatchActions';
 import { base_url, URLS } from '../../routes/constants';
 import { resetCurrentSnapshot, setCurrentSnapshot } from '../../projects/redux/actions';
-import { selectFirstMolGroup } from '../../preview/moleculeGroups/redux/dispatchActions';
-import {
-  reloadDatasetsReducer,
-  setDatasetsStateFromSnapshot,
-  setToBeDisplayedListForDataset,
-  setToBeDisplayedLists,
-  updateInToBeDisplayedListForDataset
-} from '../../datasets/redux/actions';
+import { flushCardCameras } from '../../preview/review/reviewCardCameras';
+import { setDatasetsStateFromSnapshot, updateInToBeDisplayedListForDataset } from '../../datasets/redux/actions';
 import {
   captureScreenOfSnapshotFullScreen,
   captureScreenOfSnapshotNglScreen,
@@ -57,16 +50,8 @@ import {
 import { asViewerAdapter } from '../../../viewer';
 import { setCurrentProject } from '../../projects/redux/actions';
 import { createProjectPost } from '../../../utils/discourse';
+import { deepClone, deepMergeWithPriorityAndWhiteList } from '../../../utils/objectUtils';
 import {
-  deepClone,
-  deepEqual,
-  deepMergeWithPriority,
-  deepMergeWithPriorityAndBlackList,
-  deepMergeWithPriorityAndWhiteList
-} from '../../../utils/objectUtils';
-import {
-  SNAPSHOT_VALUES_TO_BE_DELETED,
-  SNAPSHOT_VALUES_NOT_TO_BE_DELETED_SWITCHING_TARGETS,
   createSnapshotStateForSaving,
   mergeSnapshotStateWithCurrentData,
   prepareSwitchingSnapshotRenderState
@@ -135,6 +120,15 @@ export const createNewSnapshot = ({
   const disableRedirect = state.snapshotReducers.disableRedirect;
   const currentSnapshot = state.projectReducers.currentSnapshot;
   const currentSnapshotId = currentSnapshot && currentSnapshot.id;
+  const persistSnapshotState = id =>
+    api({
+      url: `${base_url}/api/snapshot_state/${id}/`,
+      data: { state: snapshotData },
+      method: METHOD.PUT
+    }).catch(error => {
+      dispatch(setIsLoadingSnapshotDialog(false));
+      throw error;
+    });
 
   if (!session_project) {
     return Promise.reject('Project ID is missing!');
@@ -159,6 +153,7 @@ export const createNewSnapshot = ({
       },
       method: METHOD.PUT
     });
+    await persistSnapshotState(currentSnapshotId);
 
     // return Promise.resolve(dispatch(addCurrentActionsListToSnapshot(currentSnapshot, project, nglViewList))).then(
     return new Promise(resolve => {
@@ -168,6 +163,7 @@ export const createNewSnapshot = ({
         dispatch(setIsLoadingSnapshotDialog(false));
         dispatch(setOpenSnapshotSavingDialog(false));
       }
+      resolve(currentSnapshotId);
     });
   } else {
     let newType = type;
@@ -196,7 +192,10 @@ export const createNewSnapshot = ({
           additional_info: getAdditionalInfo(state)
         },
         method: METHOD.POST
-      }).then(res => {
+      }).then(async res => {
+        if (res.data.id) {
+          await persistSnapshotState(res.data.id);
+        }
         // redirect to project with newest created snapshot /:projectID/:snapshotID
         if (res.data.id && session_project) {
           console.log('created snapshot id: ' + res.data.id);
@@ -523,9 +522,8 @@ export const saveAndShareSnapshot = (
 };
 
 export const getCleanStateForSnapshot = () => (dispatch, getState) => {
-  const state = getState();
-
-  return createSnapshotStateForSaving(state);
+  flushCardCameras(getState);
+  return createSnapshotStateForSaving(getState());
 };
 
 const applySnapshotStateWithoutFullRefresh = (dispatch, newState) => {
@@ -552,7 +550,7 @@ const applySnapshotStateWithoutFullRefresh = (dispatch, newState) => {
   }
 };
 
-const prepareSnapshotStateToApply = (liveState, snapshotState, fromJobExec, loadingSnapshot) => {
+const prepareSnapshotStateToApply = (liveState, snapshotState, initialLoad) => {
   let currentState = deepClone(liveState);
   let snapshotStateToApply = deepClone(snapshotState);
   let toBeDisplayedLHSNewDeepCopy = null;
@@ -567,14 +565,13 @@ const prepareSnapshotStateToApply = (liveState, snapshotState, fromJobExec, load
     toBeDisplayedList: { ...(snapshotStateToApply.datasetsReducers?.toBeDisplayedList || {}) }
   };
 
-  if (loadingSnapshot) {
+  if (initialLoad) {
     currentState.snapshotReducers.switchingSnapshotWithinProject = false;
     snapshotStateToApply.snapshotReducers = {
       ...(snapshotStateToApply.snapshotReducers || {}),
       switchingSnapshotWithinProject: false
     };
-  }
-  if (!fromJobExec) {
+  } else {
     currentState.snapshotReducers.switchingSnapshotWithinProject = true;
     snapshotStateToApply.snapshotReducers = {
       ...(snapshotStateToApply.snapshotReducers || {}),
@@ -601,14 +598,14 @@ const prepareSnapshotStateToApply = (liveState, snapshotState, fromJobExec, load
     const toBeNoLongerDisplayedRHS = [];
     Object.keys(toBeDisplayedRHSCurrent).forEach(datasetID => {
       const currentDataset = toBeDisplayedRHSCurrent[datasetID];
-      const newDataset = toBeDisplayedRHSNew[datasetID];
-      if (newDataset) {
-        const toBeNoLongerDisplayed = currentDataset.filter(
-          currentStruct =>
-            !newDataset.find(newStruct => newStruct.id === currentStruct.id && newStruct.type === currentStruct.type)
-        );
-        toBeNoLongerDisplayedRHS.push(...toBeNoLongerDisplayed);
-      }
+      const newDataset = toBeDisplayedRHSNew[datasetID] || [];
+      const toBeNoLongerDisplayed = currentDataset.filter(
+        currentStruct =>
+          !newDataset.find(newStruct => newStruct.id === currentStruct.id && newStruct.type === currentStruct.type)
+      );
+      toBeNoLongerDisplayedRHS.push(
+        ...toBeNoLongerDisplayed.map(item => ({ ...item, datasetID: item.datasetID || datasetID }))
+      );
     });
     toBeNoLongerDisplayedRHS.forEach(notToBeDisplayed =>
       toBeDisplayedRHSNew[notToBeDisplayed.datasetID]
@@ -629,7 +626,7 @@ const prepareSnapshotStateToApply = (liveState, snapshotState, fromJobExec, load
     snapshotLoadingInProgress: false
   };
 
-  if (!fromJobExec) {
+  if (!initialLoad) {
     newState.selectionReducers = {
       ...newState.selectionReducers,
       toBeDisplayedList: toBeDisplayedLHSNewDeepCopy
@@ -654,7 +651,7 @@ const prepareSnapshotStateToApply = (liveState, snapshotState, fromJobExec, load
 // Scope request ownership to the application store, outside serialized Redux state.
 const snapshotSwitchRequests = new WeakMap();
 
-export const changeSnapshot = (projectID, snapshotID, stage, fromJobExec = false, loadingSnapshot = false) => async (
+export const changeSnapshot = (projectID, snapshotID, stage, { initialLoad = false } = {}) => async (
   dispatch,
   getState
 ) => {
@@ -663,7 +660,6 @@ export const changeSnapshot = (projectID, snapshotID, stage, fromJobExec = false
   snapshotSwitchRequests.set(dispatch, request);
   previousRequest?.abort();
   const isCurrent = () => snapshotSwitchRequests.get(dispatch) === request;
-  const isSwitchingSnapshotWithinProject = !fromJobExec && !loadingSnapshot;
   const finishLoading = () => {
     if (!isCurrent()) return;
     dispatch(setSwitchingSnapshotWithinProject(false));
@@ -672,44 +668,47 @@ export const changeSnapshot = (projectID, snapshotID, stage, fromJobExec = false
   };
   let applied = false;
   try {
-    if (isSwitchingSnapshotWithinProject) dispatch(setSwitchingSnapshotWithinProject(true));
+    if (!initialLoad) dispatch(setSwitchingSnapshotWithinProject(true));
     dispatch(setSnapshotLoadingInProgress(true));
     dispatch(setIsSnapshot(true));
-    if (loadingSnapshot || fromJobExec) dispatch(setLHSIsFullyRendered(false));
+    if (initialLoad) dispatch(setLHSIsFullyRendered(false));
     // Update the URL without remounting the live Preview.
-    if (!fromJobExec) window.history.replaceState(null, null, `${URLS.projects}${projectID}/${snapshotID}`);
+    if (!initialLoad) window.history.replaceState(null, null, `${URLS.projects}${projectID}/${snapshotID}`);
 
     const snapshotResponse = await api({ url: `${base_url}/api/snapshots/${snapshotID}` });
     if (!isCurrent()) return false;
-    const snapshotStateResponse = await api({ url: `${base_url}/api/snapshot_state/${snapshotID}/` });
+    const legacyState = snapshotResponse.data.additional_info?.snapshotState;
+    const snapshotState = await api({ url: `${base_url}/api/snapshot_state/${snapshotID}/` }).then(
+      response => response.data.state ?? legacyState,
+      error => {
+        if (error.response?.status === 404 && legacyState) return legacyState;
+        throw error;
+      }
+    );
     if (!isCurrent()) return false;
-    const snapshotState = snapshotStateResponse.data.state || snapshotResponse.data.additional_info.snapshotState;
+    if (!snapshotState) throw new Error('This snapshot has no saved state.');
 
     // Do synchronous snapshot cloning/merging before the camera starts moving.
     const preparedFrom = getState();
-    let newState = prepareSnapshotStateToApply(preparedFrom, snapshotState, fromJobExec, loadingSnapshot);
+    let newState = prepareSnapshotStateToApply(preparedFrom, snapshotState, initialLoad);
     const orientation = snapshotState?.nglReducers?.nglOrientations?.[VIEWS.MAJOR_VIEW];
     let cameraApplied = false;
     let viewer;
-    if (!fromJobExec && stage && orientation?.elements) {
+    if (!initialLoad && stage && orientation?.elements) {
       viewer = asViewerAdapter(stage);
-      if (isSwitchingSnapshotWithinProject) {
-        const result = await viewer.animateOrientation(orientation.elements, 400, { signal: request.signal });
-        if (!isCurrent() || result?.status === 'cancelled' || result?.status === 'destroyed') return false;
-        cameraApplied = true;
-        // Let the final camera frame paint before synchronous state application
-        // and the destination's representation work occupy the main thread.
-        await new Promise(resolve => requestAnimationFrame(resolve));
-      } else {
-        viewer.setOrientation(orientation.elements);
-      }
+      const result = await viewer.animateOrientation(orientation.elements, 400, { signal: request.signal });
+      if (!isCurrent() || result?.status === 'cancelled' || result?.status === 'destroyed') return false;
+      cameraApplied = true;
+      // Let the final camera frame paint before synchronous state application
+      // and the destination's representation work occupy the main thread.
+      await new Promise(resolve => requestAnimationFrame(resolve));
     }
     if (!isCurrent()) return false;
 
     // Existing loads/removals can finish during motion. Rebase their queue
     // acknowledgements and caches immediately before applying destination intent.
     if (getState() !== preparedFrom) {
-      newState = prepareSnapshotStateToApply(getState(), snapshotState, fromJobExec, loadingSnapshot);
+      newState = prepareSnapshotStateToApply(getState(), snapshotState, initialLoad);
     }
     newState.nglReducers.snapshotOrientationApplied = cameraApplied;
     if (cameraApplied) {
@@ -719,7 +718,7 @@ export const changeSnapshot = (projectID, snapshotID, stage, fromJobExec = false
         [VIEWS.MAJOR_VIEW]: viewer.getOrientation()
       };
     }
-    if (!fromJobExec) {
+    if (!initialLoad) {
       applySnapshotStateWithoutFullRefresh(dispatch, newState);
       dispatch(setIsSnapshotRendering(false));
       dispatch(setNglObjectsInSnapshotToBeRendered(0));
@@ -748,58 +747,7 @@ export const changeSnapshot = (projectID, snapshotID, stage, fromJobExec = false
   } finally {
     // An older request, including its delayed callback, must not clear the
     // loading flags owned by a newer selection.
-    if (applied && !fromJobExec) requestAnimationFrame(finishLoading);
+    if (applied && !initialLoad) requestAnimationFrame(finishLoading);
     else finishLoading();
   }
-};
-
-export const isSnapshotModified = snapshotID => async (dispatch, getState) => {
-  let result = false;
-
-  const state = getState();
-
-  const snapshotResponse = await api({ url: `${base_url}/api/snapshots/${snapshotID}` });
-  const originalSnapshotState = snapshotResponse.data.additional_info.snapshotState;
-  let originalSnapshotStateCopy = deepClone(originalSnapshotState);
-
-  let notToBeCopiedClone = deepClone(SNAPSHOT_VALUES_NOT_TO_BE_DELETED_SWITCHING_TARGETS);
-  delete notToBeCopiedClone.apiReducers.target_id_list; //array
-
-  const currentSnapshotState = deepMergeWithPriorityAndBlackList({}, state, notToBeCopiedClone);
-  let currentSnapshotStateCopy = deepClone(currentSnapshotState);
-  currentSnapshotStateCopy = deepMergeWithPriority({ ...currentSnapshotStateCopy }, notToBeCopiedClone);
-  currentSnapshotStateCopy = deepMergeWithPriority({ ...currentSnapshotStateCopy }, SNAPSHOT_VALUES_TO_BE_DELETED);
-
-  delete originalSnapshotStateCopy.nglReducers;
-  delete currentSnapshotStateCopy.nglReducers;
-
-  delete originalSnapshotStateCopy.snapshotReducers;
-  delete currentSnapshotStateCopy.snapshotReducers;
-
-  delete originalSnapshotStateCopy.layoutReducers;
-  delete currentSnapshotStateCopy.layoutReducers;
-
-  delete originalSnapshotStateCopy.projectReducers;
-  delete currentSnapshotStateCopy.projectReducers;
-
-  delete originalSnapshotStateCopy.apiReducers;
-  delete currentSnapshotStateCopy.apiReducers;
-
-  delete originalSnapshotStateCopy.previewReducers.molecule.disableNglControlButtons; //array
-  delete currentSnapshotStateCopy.previewReducers.molecule.disableNglControlButtons;
-  delete originalSnapshotStateCopy.selectionReducers.toastMessages; //array
-  delete currentSnapshotStateCopy.selectionReducers.toastMessages;
-
-  delete originalSnapshotStateCopy.selectionReducers.toBeDisplayedList;
-  delete originalSnapshotStateCopy.datasetsReducers.toBeDisplayedList;
-
-  delete currentSnapshotStateCopy.selectionReducers.toBeDisplayedList;
-  delete currentSnapshotStateCopy.datasetsReducers.toBeDisplayedList;
-
-  let path = '';
-  const isModified = !deepEqual(originalSnapshotStateCopy, currentSnapshotStateCopy, path);
-
-  result = isModified;
-
-  return result;
 };

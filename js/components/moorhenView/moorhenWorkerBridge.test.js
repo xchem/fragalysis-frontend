@@ -30,6 +30,19 @@ const createBrowser = ({ pageUrl = 'http://127.0.0.1:8080/viewer/react/preview/'
 };
 
 describe('Moorhen worker bridge', () => {
+  it('uses the inherited origin of a card frame with a same-origin asset deployment', async () => {
+    expect.hasAssertions();
+    const browser = createBrowser({ pageUrl: 'about:blank' });
+    browser.globalObject.origin = 'http://localhost:8080';
+    const fetchImpl = jest.fn();
+    const cleanup = await installMoorhenWorkerBridge({
+      assetUrl: 'http://localhost:8080/static/bundles/moorhen', globalObject: browser.globalObject, fetchImpl
+    });
+    expect(browser.globalObject.Worker).toBe(browser.NativeWorker);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    cleanup();
+  });
+
   it('does nothing when the worker is already same-origin', async () => {
     const browser = createBrowser({ pageUrl: 'http://localhost:3030/viewer/react/moorhen-proof/' });
     const fetchImpl = jest.fn();
@@ -44,34 +57,20 @@ describe('Moorhen worker bridge', () => {
     cleanup();
   });
 
-  it('rewrites runtime scripts and the WASM location in the worker source', () => {
-    const source =
-      'importScripts("./moorhen64.js"),a="moorhen64.js";importScripts("./moorhen.js"),a="moorhen.js";r({onRuntimeInitialized:function(){}})';
-    const rewritten = rewriteMoorhenWorkerSource(source, {
-      assetBaseUrl: 'http://localhost:3030/bundles/moorhen/',
-      runtimeScriptUrls: { 'moorhen64.js': 'blob:64', 'moorhen.js': 'blob:32' }
-    });
-
-    expect(rewritten).toContain('importScripts("blob:64")');
-    expect(rewritten).toContain('a="blob:32"');
-    expect(rewritten).toContain(
-      'locateFile:function(e){return new URL(e,"http://localhost:3030/bundles/moorhen/").href}'
-    );
-  });
-
-  it('supports the worker shipped by the installed Moorhen package', () => {
-    const source = fs.readFileSync(
-      path.resolve(__dirname, '../../../node_modules/moorhen/public/CootWorker.js'),
-      'utf8'
-    );
-    const rewritten = rewriteMoorhenWorkerSource(source, {
-      assetBaseUrl: 'http://localhost:3030/bundles/moorhen/',
-      runtimeScriptUrls: { 'moorhen64.js': 'blob:64', 'moorhen.js': 'blob:32' }
-    });
-
-    expect(rewritten).toContain('importScripts("blob:64")');
-    expect(rewritten).toContain('importScripts("blob:32")');
-    expect(rewritten).toContain('locateFile:function(e)');
+  it('resolves the shipped worker runtime and WASM relative to the asset origin', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../../node_modules/moorhen/public/MoorhenAssets/wasm/CootWorker.js'), 'utf8');
+    const self = { fetch: jest.fn(), importScripts: jest.fn() };
+    const base = 'http://localhost:3030/bundles/moorhen/MoorhenAssets/wasm/';
+    const fetch = self.fetch;
+    const load = self.importScripts;
+    const rewritten = rewriteMoorhenWorkerSource(source, { assetBaseUrl: base });
+    expect(rewritten.endsWith(source)).toBe(true);
+    new Function('self', 'URL', rewritten.slice(0, -source.length))(self, URL);
+    self.fetch('./moorhen64.js');
+    self.fetch('moorhen64.wasm');
+    self.importScripts('blob:runtime');
+    expect(fetch.mock.calls.map(call => call[0])).toStrictEqual([base + 'moorhen64.js', base + 'moorhen64.wasm']);
+    expect(load).toHaveBeenCalledWith('blob:runtime');
   });
 
   it('intercepts only the cross-origin Coot worker and restores Worker during cleanup', async () => {
@@ -98,14 +97,14 @@ describe('Moorhen worker bridge', () => {
     });
     const unrelatedWorker = new browser.globalObject.Worker('/other-worker.js');
 
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    expect(worker.scriptUrl).toBe('blob:test-3');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(worker.scriptUrl).toBe('blob:test-1');
     expect(unrelatedWorker.scriptUrl).toBe('/other-worker.js');
-    expect(browser.blobs[2].source).toContain('blob:test-1');
+    expect(browser.blobs[0].source).toContain('self.fetch');
 
     cleanup();
     cleanup();
     expect(browser.globalObject.Worker).toBe(browser.NativeWorker);
-    expect(browser.TestURL.revokeObjectURL).toHaveBeenCalledTimes(3);
+    expect(browser.TestURL.revokeObjectURL).toHaveBeenCalledTimes(1);
   });
 });

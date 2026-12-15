@@ -6,7 +6,7 @@ export const contactWorkerHandler = `
 self.onmessage = async ({ data: { id, input } }) => {
   try {
     const result = await detectContacts(input);
-    self.postMessage({ id, result }, Object.values(result).map(array => array.buffer));
+    self.postMessage({ id, result }, Object.values(result).filter(ArrayBuffer.isView).map(array => array.buffer));
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error) });
   }

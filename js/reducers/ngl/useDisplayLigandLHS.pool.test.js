@@ -242,6 +242,30 @@ describe('bounded bulk LHS ligand loading', () => {
     expect(global.fetch).toHaveBeenCalledTimes(8);
   });
 
+  it('prepares a burst of downloaded coordinates in groups and coalesces their slot refills', async () => {
+    expect.hasAssertions();
+    const scene = createScene(48, 48);
+    await startBulk(scene);
+    await act(async () => {
+      scene.coordinates.forEach(coordinate => coordinate.resolve());
+    });
+    expect(scene.stage.loadObject).not.toHaveBeenCalled();
+    for (const expected of [20, 40, 48]) {
+      await act(async () => {
+        jest.advanceTimersByTime(16);
+      });
+      expect(scene.stage.loadObject).toHaveBeenCalledTimes(expected);
+    }
+    const timers = jest.spyOn(global, 'setTimeout');
+    await act(async () => {
+      scene.rendering.forEach(render => render.resolve());
+    });
+    expect(timers.mock.calls.filter(([, delay]) => delay === 0)).toHaveLength(1);
+    expect(scene.store.getState().selectionReducers.toBeDisplayedList.every(item => item.rendered)).toBe(true);
+    await resumeBulk();
+    scene.unmount();
+  });
+
   it('cancels waiting bulk ligands without downloading them and still awaits active native disposal', async () => {
     expect.hasAssertions();
     const scene = createScene(4, 2);

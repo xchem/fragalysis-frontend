@@ -22,7 +22,6 @@ import SearchField from '../../../common/Components/SearchField';
 import { setPanelsExpanded } from '../../../../reducers/layout/actions';
 import { withStyles } from '../../../../ui/styles';
 import { blue } from '@mui/material/colors';
-import { selectAllTags, clearAllTags } from '../redux/dispatchActions';
 import { Button } from '../../../common/Inputs/Button';
 import { LoadingContext } from '../../../loading';
 import { EditTagsModal } from '../modal/editTagsModal';
@@ -40,9 +39,15 @@ const useStyles = makeStyles(theme => ({
     flexDirection: 'column',
     overflow: 'auto',
     width: '100%',
-    marginTop: theme.spacing(-1),
     justifyContent: 'space-between',
     paddingTop: '5px'
+  },
+  tagActions: {
+    gap: theme.spacing(0.5),
+    '& button': {
+      paddingInline: theme.spacing(0.25),
+      letterSpacing: 'normal'
+    }
   },
   tagListWrapper: {
     overflowY: 'auto',
@@ -96,8 +101,6 @@ const useStyles = makeStyles(theme => ({
   },
   contColButton: {
     minWidth: 'fit-content',
-    paddingLeft: theme.spacing(0.5),
-    paddingRight: theme.spacing(0.5),
     paddingBottom: 1,
     paddingTop: 1,
     fontWeight: 'bold',
@@ -117,8 +120,6 @@ const useStyles = makeStyles(theme => ({
   },
   contColButtonSelected: {
     minWidth: 'fit-content',
-    paddingLeft: theme.spacing(0.5),
-    paddingRight: theme.spacing(0.5),
     paddingBottom: 1,
     paddingTop: 1,
     fontWeight: 'bold',
@@ -153,11 +154,13 @@ const TagDetails = memo(
     preTagList,
     panelLayoutItemName,
     TagDetailRowComponent = TagDetailRow,
+    itemLabelPlural = 'hits',
     TagGridRowsComponent = TagGridRows,
     tagFilteringMode,
     displayAllMolecules,
     displayUntaggedMolecules,
     tagDetailView,
+    searchResetKey,
     onTagFilteringModeChange = () => {},
     onDisplayAllMoleculesChange = () => {},
     onDisplayUntaggedMoleculesChange = () => {},
@@ -181,7 +184,9 @@ const TagDetails = memo(
     const [tagList, setTagList] = useState([]);
     const [selectAll, setSelectAll] = useState(true);
     const [showEditTagsModal, setShowEditTagsModal] = useState(false);
-    const [searchString, setSearchString] = useState(null);
+    const [tagSearch, setTagSearch] = useState({ key: searchResetKey, value: null });
+    const searchString = tagSearch.key === searchResetKey ? tagSearch.value : null;
+    const setSearchString = useCallback(value => setTagSearch({ key: searchResetKey, value }), [searchResetKey]);
 
     const [allTagsAreSelected, setAllTagsAreSelected] = useState(false);
 
@@ -399,16 +404,19 @@ const TagDetails = memo(
               </RichTooltip>
             </Grid>
             <Grid item xs={4}>
-              <SearchField className={classes.search} id="search-tag-details" onChange={setSearchString} />
+              <SearchField
+                className={classes.search}
+                id="search-tag-details"
+                onChange={setSearchString}
+                resetKey={searchResetKey}
+              />
             </Grid>
             <Grid item xs={4}></Grid>
           </Grid>
         ]}
       >
         <div>
-          {/* MUI5 rowSpacing is not available in current version of MUI */}
-          {/* <Grid container item rowSpacing={1} spacing={2} style={{ paddingLeft: '70px' }}> */}
-          <Grid container item spacing={2} style={{ paddingLeft: '70px' }}>
+          <Grid container justifyContent="center" alignItems="center" className={classes.tagActions}>
             <Grid item>
               <Button
                 onClick={() => handleShowUntaggedMoleculesButton()}
@@ -417,9 +425,10 @@ const TagDetails = memo(
                 variant="text"
                 size="small"
                 data-id="showUntaggedHitsButton"
+                aria-pressed={Boolean(displayUntaggedMolecules)}
                 className={displayUntaggedMolecules ? classes.contColButtonSelected : classes.contColButton}
               >
-                Show untagged hits
+                Show untagged {itemLabelPlural}
               </Button>
             </Grid>
             <Grid item>
@@ -430,9 +439,10 @@ const TagDetails = memo(
                 variant="text"
                 size="small"
                 data-id="showAllHitsButton"
+                aria-pressed={Boolean(displayAllMolecules)}
                 className={displayAllMolecules ? classes.contColButtonSelected : classes.contColButton}
               >
-                Show all hits
+                Show all {itemLabelPlural}
               </Button>
             </Grid>
             <Grid item>
@@ -620,6 +630,7 @@ const TagDetails = memo(
                 filteredTagList.map((tag, idx) => {
                   return (
                     <TagDetailRowComponent
+                      itemLabelPlural={itemLabelPlural}
                       tag={tag}
                       moleculesToEditIds={moleculesToEditIds}
                       moleculesToEdit={moleculesToEdit}

@@ -10,14 +10,18 @@ module.exports = {
   mode: 'development',
   context: __dirname,
 
-  entry: [
-    'babel-polyfill',
-    `webpack-hot-middleware/client?reload=true&path=${DEV_SERVER_ORIGIN}/__webpack_hmr`,
-    './js/publicPath',
-    './js/index'
-  ],
+  entry: {
+    main: [
+      'babel-polyfill',
+      `webpack-hot-middleware/client?reload=true&path=${DEV_SERVER_ORIGIN}/__webpack_hmr`,
+      './js/publicPath',
+      './js/index'
+    ],
+    'review-card': require('./webpack/reviewCardEntry')
+  },
 
   output: {
+    chunkLoadTimeout: 20 * 60 * 1000,
     crossOriginLoading: 'anonymous',
     path: path.resolve(__dirname, 'bundles'),
     filename: '[name]-[fullhash].js',
@@ -56,6 +60,10 @@ module.exports = {
 
   module: {
     rules: [
+      {
+        test: /moorhen[\\/]moorhen-react-lib\.js$/,
+        use: path.resolve(__dirname, 'webpack/moorhenBetaChunks.js')
+      },
       {
         test: /contacts[\\/]vendor[\\/]detector\.mjs$/,
         type: 'asset/source'

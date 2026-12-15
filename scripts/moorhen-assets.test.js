@@ -4,12 +4,18 @@ const path = require('path');
 const { copyMoorhenAssets, verifyMoorhenAssets } = require('./moorhen-assets');
 
 const REQUIRED_FIXTURES = [
-  'CootWorker.js',
-  'moorhen.js',
-  'moorhen.wasm',
-  'moorhen64.js',
-  'moorhen64.wasm',
-  path.join('baby-gru', 'monomers', 'a', 'ALA.cif')
+  path.join('MoorhenAssets', 'wasm', 'CootWorker.js'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen.js'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen.wasm'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen64.js'),
+  path.join('MoorhenAssets', 'wasm', 'moorhen64.wasm'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi.js'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi.wasm'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi64.js'),
+  path.join('MoorhenAssets', 'wasm', 'gemmi64.wasm'),
+  path.join('MoorhenAssets', 'moorhen.css'),
+  path.join('MoorhenAssets', 'data.tar.gz'),
+  path.join('MoorhenAssets', 'monomers', 'a', 'ALA.cif')
 ];
 
 describe('Moorhen asset copy', () => {
@@ -41,12 +47,12 @@ describe('Moorhen asset copy', () => {
 
     expect(summary.files).toBe(REQUIRED_FIXTURES.length);
     expect(fs.existsSync(path.join(destinationDir, 'stale.txt'))).toBe(false);
-    expect(fs.readFileSync(path.join(destinationDir, 'moorhen.wasm'), 'utf8')).toBe('fixture:moorhen.wasm');
+    expect(fs.readFileSync(path.join(destinationDir, 'MoorhenAssets', 'wasm', 'moorhen.wasm'), 'utf8')).toBe('fixture:' + path.join('MoorhenAssets', 'wasm', 'moorhen.wasm'));
   });
 
   it('rejects changed destination content even when its size is unchanged', () => {
     copyMoorhenAssets({ sourceDir, destinationDir });
-    fs.writeFileSync(path.join(destinationDir, 'moorhen.wasm'), 'changed:moorhen.wasm');
+    fs.writeFileSync(path.join(destinationDir, 'MoorhenAssets', 'wasm', 'moorhen.wasm'), 'changed:moorhen.wasm');
 
     expect(() => verifyMoorhenAssets({ sourceDir, destinationDir })).toThrow('Moorhen asset mismatch');
   });

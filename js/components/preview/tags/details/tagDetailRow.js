@@ -3,13 +3,8 @@ import { useDispatch, useSelector } from 'react-redux';
 import { PLURAL_TO_SINGULAR } from '../../../../constants/constants';
 import TagView from '../tagView';
 import { getDefaultTagDiscoursePostText } from '../utils/tagUtils';
-import { updateTagProp, removeSelectedTag, addSelectedTag } from '../redux/dispatchActions';
-import {
-  appendRHSSelectedTag,
-  removeRHSSelectedTag,
-  appendLHSSelectedTag,
-  removeLHSSelectedTag
-} from '../../../../reducers/selection/actions';
+import { updateTagProp } from '../redux/dispatchActions';
+import { useTagRowSelection } from './tagRowSelection';
 import { Button, Typography, Fab } from '@mui/material';
 import { makeStyles } from '../../../../ui/styles';
 import { Forum } from '@mui/icons-material';
@@ -20,7 +15,7 @@ import {
   isDiscourseAvailable,
   openDiscourseLink
 } from '../../../../utils/discourse';
-import { setTagToEdit, appendToMolListToEdit, removeFromMolListToEdit } from '../../../../reducers/selection/actions';
+import { appendToMolListToEdit, removeFromMolListToEdit } from '../../../../reducers/selection/actions';
 import { setOpenDiscourseErrorModal } from '../../../../reducers/api/actions';
 import { getCategoryById } from '../../molecule/redux/dispatchActions';
 import RichTooltip from '../../../tooltip/RichTooltip';
@@ -95,17 +90,13 @@ const useStyles = makeStyles(theme => ({
 /**
  * TagDetailRow represents a row of TagDetails panel summary
  */
-const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, side = 'shared' }) => {
+const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, selection, itemLabelPlural = 'hits' }) => {
   const classes = useStyles();
   const dispatch = useDispatch();
   const showDiscourseButton = false;
 
   const targetName = useSelector(state => state.apiReducers.target_on_name);
-  const selectedTagList = useSelector(state => {
-    if (side === 'rhs') return state.selectionReducers.rhs_selectedTagList;
-    if (side === 'lhs') return state.selectionReducers.lhs_selectedTagList;
-    return state.selectionReducers.selectedTagList;
-  });
+  const { selected, handleTagClick } = useTagRowSelection(tag.id, selection);
   const allMolList = useSelector(state => state.apiReducers.all_mol_lists);
   const tagList = useSelector(state => state.apiReducers.tagList);
 
@@ -141,22 +132,6 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, side = 's
     return result;
   };
 
-  const handleTagClick = (selected, tag) => {
-    const removeAction =
-      side === 'rhs' ? removeRHSSelectedTag : side === 'lhs' ? removeLHSSelectedTag : removeSelectedTag;
-    const addAction = side === 'rhs' ? appendRHSSelectedTag : side === 'lhs' ? appendLHSSelectedTag : addSelectedTag;
-
-    if (selected) {
-      dispatch(removeAction(tag));
-    } else {
-      dispatch(addAction(tag));
-    }
-  };
-
-  const handleEditTag = tag => {
-    dispatch(setTagToEdit(tag));
-  };
-
   const getTagCategoryName = () => {
     const category = dispatch(getCategoryById(tag.category))?.category;
     return PLURAL_TO_SINGULAR.hasOwnProperty(category) ? PLURAL_TO_SINGULAR[category] : category;
@@ -169,7 +144,7 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, side = 's
         tags={tagList}
         key={`tag-item-editor${tag.id}`}
         tag={tag}
-        selected={selectedTagList.some(i => i.id === tag.id)}
+        selected={selected}
         handleClick={handleTagClick}
         // disabled={!DJANGO_CONTEXT.pk}
         disabled={false}
@@ -194,7 +169,7 @@ const TagDetailRow = memo(({ tag, moleculesToEditIds, moleculesToEdit, side = 's
           onClick={() => handleSelectHits()}
           disabled={false}
         >
-          {hasSelectedMolecule() ? 'Unselect hits' : 'Select hits'}
+          {hasSelectedMolecule() ? 'Unselect' : 'Select'} {itemLabelPlural}
         </Button>
       </RichTooltip>
 

@@ -171,9 +171,14 @@ const TagEditorComponent = (
     });
 
     const handleOutsideClick = e => {
-      if (refForOutsideClick.current && !refForOutsideClick.current.contains(e.target)) {
-        assignTagEditorOpen === true ? (dispatch(setOpenDialog(false)), dispatch(setMoleculeForTagEdit([]))) : '';
+      if (assignTagEditorOpen !== true || !refForOutsideClick.current || refForOutsideClick.current.contains(e.target)) {
+        return;
       }
+      // The opening row's pencil will toggle the editor on click, after this mousedown.
+      if (e.button === 0 && anchorEl?.contains(e.target) && e.target.closest?.('[data-row-tag-editor-toggle]')) return;
+
+      dispatch(setOpenDialog(false));
+      dispatch(setMoleculeForTagEdit([]));
     };
 
     const handleCloseModal = () => {

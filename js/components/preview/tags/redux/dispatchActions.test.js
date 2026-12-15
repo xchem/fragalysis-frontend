@@ -5,6 +5,9 @@ import * as api from '../api/tagsApi';
 import { getActivityColumns, getActivityData } from '../../molecule/observationUnifiedView/api';
 import {
   setAllMolLists,
+  setDataAreDownloaded,
+  setDataAreDownloading,
+  setErrorOccuredDuringDownload,
   setLHSCompoundsList,
   setRHSCompoundsList,
   setMoleculeTags
@@ -40,7 +43,57 @@ const load = async ({ observations = [], tags = [], poses = [], identifiers = []
 };
 
 describe('preview target preparation', () => {
-  it('preserves strict IDs, observation order, owned arrays, orphan poses and RHS tag fallback', async () => {
+  it.each(['observations', 'poses'])('keeps downloading when %s finish first', async first => {
+    expect.hasAssertions();
+    api.getTags.mockResolvedValue([]);
+    api.getComputedSetInspirationMappings.mockResolvedValue([]);
+    api.getCompoundIdentifiers.mockResolvedValue([]);
+    api.getTagCategories.mockResolvedValue([]);
+    const observations = Promise.withResolvers();
+    const poses = Promise.withResolvers();
+    api.getAllDataNew.mockClear().mockReturnValueOnce(observations.promise);
+    api.getPoses.mockClear().mockReturnValueOnce(poses.promise);
+    const store = mockStore({});
+    const loading = store.dispatch(loadMoleculesAndTagsNew(1));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(api.getAllDataNew).toHaveBeenCalledWith(1);
+    expect(api.getPoses).toHaveBeenCalledWith(1);
+    if (first === 'observations') observations.resolve({ results: [] });
+    else poses.resolve([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(store.getActions()).not.toContainEqual(setDataAreDownloading(false));
+    expect(store.getActions()).not.toContainEqual(setDataAreDownloaded(true));
+    observations.resolve({ results: [] });
+    poses.resolve([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(store.getActions()).toContainEqual(setDataAreDownloading(false));
+    expect(store.getActions()).not.toContainEqual(setAllMolLists([]));
+    expect(await loading).toBe(true);
+    expect(store.getActions().at(-1)).toStrictEqual(setDataAreDownloaded(true));
+  });
+
+  it('reports a rejected pose request without marking the target downloaded', async () => {
+    expect.hasAssertions();
+    api.getTags.mockResolvedValue([]);
+    api.getComputedSetInspirationMappings.mockResolvedValue([]);
+    api.getCompoundIdentifiers.mockResolvedValue([]);
+    api.getTagCategories.mockResolvedValue([]);
+    api.getAllDataNew.mockResolvedValueOnce({ results: [] });
+    api.getPoses.mockRejectedValueOnce(new Error('Pose request failed'));
+    const store = mockStore({});
+    const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await store.dispatch(loadMoleculesAndTagsNew(1))).toBe(false);
+      expect(store.getActions()).toContainEqual(setErrorOccuredDuringDownload(true));
+      expect(store.getActions()).not.toContainEqual(setDataAreDownloaded(true));
+      expect(store.getActions()).toContainEqual(setDataAreDownloading(false));
+      expect(store.getActions()).not.toContainEqual(setLHSCompoundsList([]));
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
+  it('preserves strict IDs, observation order, owned arrays, orphan poses and backend RHS pose IDs', async () => {
     expect.hasAssertions();
     const observations = [
       { id: 2, code: 'b', cmpd: 10, smiles: 'second', experiment: 1, ligand_mol_file: 'unused' },
@@ -90,8 +143,8 @@ describe('preview target preparation', () => {
     expect(result.lhs[0].smiles).toBe('first');
     expect(result.lhs[0].activityData).toStrictEqual([...activities, activities[2]]);
     expect(result.lhs[1].associatedObs).toStrictEqual([]);
-    expect(result.rhs.map(item => item.id)).toStrictEqual(['rhs-tag-10', 21]);
-    expect(result.rhs[0].site_observations).toStrictEqual([3, 4]);
+    expect(result.rhs.map(item => item.id)).toStrictEqual([21]);
+    expect(result.rhs[0].associatedObs).toStrictEqual([third]);
     expect(result.tags.map(item => item.id)).toStrictEqual([7, 9, 10, 11, 12, 8]);
   });
 

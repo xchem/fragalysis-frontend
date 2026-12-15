@@ -26,11 +26,9 @@ import {
   addSurface,
   removeSurface,
   addDensity,
-  addDensityCustomView,
   removeDensity,
   addLigand,
   removeLigand,
-  getMolImage,
   removeQuality,
   addQuality,
   getQualityInformation,
@@ -58,7 +56,6 @@ import {
   DEFAULT_TAG_COLOR,
   getAllTagsForCategories,
   getAllTagsForLHSCmp,
-  getAllTagsForMol,
   getAllTagsForObservation,
   getAllTagsForObservationPopover
 } from '../../tags/utils/tagUtils';
@@ -663,11 +660,6 @@ const MoleculeView = memo(
 
     const handlePopoverClose = () => {
       setTagPopoverOpen(null);
-    };
-
-    const getDataForTagsTooltip = () => {
-      const assignedTags = getAllTagsForMol(data, tagList);
-      return assignedTags;
     };
 
     const resolveTagBackgroundColor = tag => {
@@ -1311,14 +1303,6 @@ const MoleculeView = memo(
         cssClass = isMatchingValue(item) ? classes.matchingValue : classes.unmatchingValue;
       }
       return cssClass;
-    };
-
-    const scrollToElement = element => {
-      element.scrollIntoView({
-        behavior: 'auto',
-        block: 'nearest',
-        inline: 'nearest'
-      });
     };
 
     // let moleculeTitle = data?.code.replace(new RegExp(`${target_on_name}-`, 'i'), '');

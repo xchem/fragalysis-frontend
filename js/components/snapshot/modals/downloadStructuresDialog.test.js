@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
@@ -34,13 +32,8 @@ describe('download structures dialog', () => {
     expect.hasAssertions();
     const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
     const nativeStyles = document.createElement('style');
-    const nativeCss = fs.readFileSync(
-      path.join(path.dirname(require.resolve('moorhen')), 'public/baby-gru/darkly.css'),
-      'utf8'
-    );
-    // JSDOM cannot parse the complete Bootstrap stylesheet. Reproduce its
-    // global body color using the value from the installed Moorhen asset.
-    nativeStyles.textContent = `body { color: ${nativeCss.match(/--bs-body-color:([^;}]+)/)[1]}; }`;
+    // The Django host can set a global body colour, independently of the viewer version.
+    nativeStyles.textContent = 'body { color: white; }';
     const store = legacy_createStore((state = createState(), action) =>
       action.type === 'test/switch-snapshot'
         ? { ...state, projectReducers: { currentSnapshot: { id: action.payload, data: '[]' } } }

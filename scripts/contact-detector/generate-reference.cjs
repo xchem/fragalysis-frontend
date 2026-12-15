@@ -76,11 +76,11 @@ async function generate() {
   const cases = [
     {
       name: 'tutorial',
-      file: 'node_modules/moorhen/public/baby-gru/tutorials/moorhen-tutorial-structure-number-1.pdb'
+      file: 'node_modules/moorhen/public/MoorhenAssets/tutorials/moorhen-tutorial-structure-number-1.ent'
     },
     {
       name: 'tutorial-all',
-      file: 'node_modules/moorhen/public/baby-gru/tutorials/moorhen-tutorial-structure-number-1.pdb',
+      file: 'node_modules/moorhen/public/MoorhenAssets/tutorials/moorhen-tutorial-structure-number-1.ent',
       parameters: { waterHydrogenBond: true, backboneHydrogenBond: true, hydrophobic: true }
     },
     { name: 'types', file: 'js/viewer/contacts/fixtures/contact-types.pdb' },

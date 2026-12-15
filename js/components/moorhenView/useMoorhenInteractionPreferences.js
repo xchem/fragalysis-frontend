@@ -1,39 +1,12 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { SettingsSuggestOutlined } from '@mui/icons-material';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { USE_NGL_STYLE_INTERACTIONS } from '../../config/viewer';
 
-const PreferencesTogglePlacement = ({ children }) => {
-  const markerRef = useRef(null);
-  const [slot, setSlot] = useState(null);
-
-  useLayoutEffect(() => {
-    // The native menu has no insertion slot. Add our own portal container after
-    // Developer mode without moving any of Moorhen's React-owned elements.
-    const nativeMenu = markerRef.current?.previousElementSibling;
-    const developerMode = Array.from(nativeMenu?.querySelectorAll('.moorhen-input-group-check') || []).find(
-      group => group.querySelector('label')?.textContent === 'Developer mode'
-    );
-    if (!developerMode) return;
-    const container = document.createElement('div');
-    developerMode.after(container);
-    setSlot(container);
-    return () => container.remove();
-  }, []);
-
-  return (
-    <>
-      <span ref={markerRef} hidden />
-      {slot ? createPortal(children, slot) : children}
-    </>
+const InteractionSwitch = ({ getViewerAdapter, viewId, ready }) => {
+  const [enabled, setEnabled] = useState(
+    () => getViewerAdapter(viewId)?.useNglStyleInteractions ?? USE_NGL_STYLE_INTERACTIONS
   );
-};
-
-export const useMoorhenInteractionPreferences = (getViewerAdapter, viewId, ready) => {
-  const [enabled, setEnabled] = useState(USE_NGL_STYLE_INTERACTIONS);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
-  const preferencesRef = useRef(null);
   const pendingRef = useRef(false);
   const mountedRef = useRef(true);
   const inputId = useId();
@@ -71,38 +44,33 @@ export const useMoorhenInteractionPreferences = (getViewerAdapter, viewId, ready
     [enabled, getViewerAdapter, ready, viewId]
   );
 
-  // Moorhen 0.22.7 appends an extra menu's JSX after the built-in content with
-  // the same name. Keep a stable ref and the native Preferences icon/position.
-  return useMemo(
-    () => [
-      {
-        name: 'Preferences',
-        ref: preferencesRef,
-        icon: <SettingsSuggestOutlined />,
-        JSXElement: (
-          <PreferencesTogglePlacement>
-            <div className="moorhen-input-group-check" style={{ maxWidth: '100%' }}>
-              <div className="form-check form-switch">
-                <input
-                  id={inputId}
-                  type="checkbox"
-                  role="switch"
-                  className="form-check-input"
-                  checked={enabled}
-                  disabled={!ready || updating}
-                  onChange={onChange}
-                />
-                <label className="form-check-label" htmlFor={inputId}>
-                  NGL style interactions
-                </label>
-              </div>
-              {updating && <div role="status">Updating interactions...</div>}
-              {error && <div role="alert">{error}</div>}
-            </div>
-          </PreferencesTogglePlacement>
-        )
-      }
-    ],
-    [enabled, error, inputId, onChange, ready, updating]
+  return (
+    <div className="moorhen-input-group-check" style={{ maxWidth: '100%' }}>
+      <div className="form-check form-switch">
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="form-check-input"
+          checked={enabled}
+          disabled={!ready || updating}
+          onChange={onChange}
+        />
+        <label className="form-check-label" htmlFor={inputId}>
+          NGL style interactions
+        </label>
+      </div>
+      {updating && <div role="status">Updating interactions...</div>}
+      {error && <div role="alert">{error}</div>}
+    </div>
   );
+};
+
+export const useMoorhenInteractionPreferences = (menu, getViewerAdapter, viewId, ready) => {
+  useEffect(() => {
+    const id = 'fragalysis-interaction-style';
+    const jsx = () => <InteractionSwitch getViewerAdapter={getViewerAdapter} viewId={viewId} ready={ready} />;
+    menu.addToExistingSubmenu([{ id, label: 'NGL style interactions', type: 'customJSX', jsx }], 'preferences');
+    return () => menu.deleteItemById(id);
+  }, [menu, getViewerAdapter, viewId, ready]);
 };

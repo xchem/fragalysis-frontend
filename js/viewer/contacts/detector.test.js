@@ -102,6 +102,40 @@ describe('contact detector compatibility with NGL 2.0.0-dev.37', () => {
     expect(height).toBeCloseTo(4.412345, 5);
   });
 
+  it.each(['complex-ligand.sdf', 'complex-ligand-v3000.sdf'])(
+    'retains paired NGL feature and residue identity for %s',
+    async file => {
+      expect.hasAssertions();
+      const pdb = fs.readFileSync(path.join(__dirname, 'fixtures/complex-protein.pdb'), 'utf8');
+      const sdf = fs.readFileSync(path.join(__dirname, 'fixtures', file), 'utf8');
+      const { graph } = await detectContacts({ pdb, sdf, diagram: true });
+      expect(
+        graph.contacts.map(c => [
+          c.type,
+          c.ligandAtoms.slice().sort(),
+          c.partnerAtoms[0].resname,
+          c.partnerAtoms[0].chainname,
+          c.distanceKind
+        ])
+      ).toStrictEqual([
+        [1, [6], 'ASP', 'A', 'atom–atom'],
+        [3, [0, 1, 2, 3, 4, 5], 'PHE', 'A', 'feature-centre'],
+        [5, [8], 'ASN', 'A', 'atom–atom']
+      ]);
+      expect(graph.ligandAtoms).toHaveLength(9);
+      expect(graph.contacts[1].distance).toBeCloseTo(4.4);
+      const labelled = pdb
+        .split('\n')
+        .map(line =>
+          line.includes('OD1  ASP') ? line.slice(0, 16) + 'B' + line.slice(17, 26) + 'J' + line.slice(27) : line
+        )
+        .join('\n');
+      const variant = await detectContacts({ pdb: labelled, sdf, diagram: true, altloc: 'B' });
+      expect(variant.graph.contacts[0].partnerAtoms[0]).toMatchObject({ altloc: 'B', inscode: 'J', modelIndex: 0 });
+      await expect(detectContacts({ pdb: labelled, sdf, diagram: true, altloc: 'C' })).rejects.toThrow('conformer');
+    }
+  );
+
   it('rejects malformed selections and remains usable after a failed calculation', async () => {
     expect.hasAssertions();
     const pdb = fs.readFileSync(path.join(__dirname, 'fixtures/contact-types.pdb'), 'utf8');

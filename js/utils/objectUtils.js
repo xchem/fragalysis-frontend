@@ -1,25 +1,3 @@
-import { deepMerge } from './merge';
-
-export const setDeepValue = (obj, path, value) => {
-  const keys = path.split('.');
-  const lastKey = keys.pop();
-  const lastObj = keys.reduce((obj, key) => (obj[key] = obj[key] || {}), obj);
-  lastObj[lastKey] = value;
-};
-
-export const getDeepValue = (obj, path) => {
-  return path.split('.').reduce((obj, key) => obj[key], obj);
-};
-
-export const deepMergeOjects = (a, b) => {
-  return deepMerge(a, b);
-};
-
-//returns deep value but path is preserved in resulting object shape
-export const getDeepValueWithKeys = (obj, path) => {
-  const keys = path.split('.');
-  return keys.reduce((obj, key) => ({ [key]: obj[key] }), obj);
-};
 
 //but this is specific for snapshot so it's not quite universal - at least I think so
 export const deepMergeWithPriority = (a, b) => {
@@ -104,39 +82,4 @@ export const deepMergeWithPriorityAndBlackList = (a, b, blackList) => {
   };
 
   return merge({ ...a }, b, []);
-};
-
-export const deepEqual = (obj1, obj2, path = '') => {
-  if (obj1 === obj2) return true;
-
-  if (typeof obj1 !== 'object' || typeof obj2 !== 'object' || obj1 === null || obj2 === null) {
-    console.log(`deepEqual - Mismatch found at ${path || 'root'}: ${obj1} !== ${obj2}`);
-    return false;
-  }
-
-  if (Array.isArray(obj1) !== Array.isArray(obj2)) {
-    console.log(`deepEqual - Type mismatch at ${path || 'root'}: One is array, the other is not`);
-    return false;
-  }
-
-  const keys1 = Object.keys(obj1);
-  const keys2 = Object.keys(obj2);
-
-  if (keys1.length !== keys2.length) {
-    console.log(`deepEqual - Key length mismatch at ${path || 'root'}: ${keys1.length} !== ${keys2.length}`);
-    return false;
-  }
-
-  for (const key of keys1) {
-    const newPath = path ? `${path}.${key}` : key;
-    if (!keys2.includes(key)) {
-      console.log(`deepEqual - Key missing in second object at ${newPath}`);
-      return false;
-    }
-    if (!deepEqual(obj1[key], obj2[key], newPath)) {
-      return false;
-    }
-  }
-
-  return true;
 };

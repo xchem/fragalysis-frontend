@@ -1,15 +1,12 @@
 /**
  * Created by ricGillams on 7/12/2018.
  */
-import React, { memo, useState } from 'react';
-import JSZip from 'jszip';
+import React, { memo } from 'react';
 import { connect, useDispatch, useSelector } from 'react-redux';
 import { Button } from '@mui/material';
-import FileSaver from 'file-saver';
-import { api } from '../../utils/api';
 import { CloudDownload, Loop } from '@mui/icons-material';
 import { setDownloadStructuresDialogOpen } from './redux/actions';
-import { getTagMolecules, getTags } from '../preview/tags/api/tagsApi';
+import { getTags } from '../preview/tags/api/tagsApi';
 import { compareTagsAsc } from '../preview/tags/utils/tagUtils';
 import { DJANGO_CONTEXT } from '../../utils/djangoContext';
 import { diffBetweenDatesInDays } from '../../utils/common';
@@ -18,27 +15,7 @@ import RichTooltip from '../tooltip/RichTooltip';
 
 const DownloadPdb = memo(({ targetOn, targetOnName, key }) => {
   const dispatch = useDispatch();
-  const [downloading, setDownloading] = useState(false);
   const target_on = useSelector(state => state.apiReducers.target_on);
-
-  const handlePdbDownload = async () => {
-    setDownloading(true);
-    var dataUrl = window.location.protocol + '//' + window.location.host + '/api/targets/?title=' + targetOnName;
-    var dataResponse = await api({ url: dataUrl }).catch(error => {
-      throw error;
-    });
-    const data = await dataResponse.data;
-    var anchor = document.createElement('a');
-    if (data.results[0].title == 'Mpro') {
-      anchor.href = 'https://zenodo.org/record/5226381/files/Mpro.zip?download=1';
-    } else {
-      anchor.href = data.results[0].zip_archive;
-    }
-    anchor.target = '_blank';
-    anchor.click();
-
-    setDownloading(false);
-  };
 
   const openDownloadStructuresDialog = () => {
     getTags(target_on)
@@ -75,14 +52,6 @@ const DownloadPdb = memo(({ targetOn, targetOnName, key }) => {
         </Button>
       </RichTooltip>
     );
-  } else if (downloading === true) {
-    return (
-      <RichTooltip path="downloadStructures">
-        <Button key={key} color="primary" disabled startIcon={<CloudDownload />}>
-          Downloading...
-        </Button>
-      </RichTooltip>
-    );
   } else {
     return (
       <RichTooltip path="downloadStructures">
@@ -90,7 +59,6 @@ const DownloadPdb = memo(({ targetOn, targetOnName, key }) => {
           id="header-download-structure-button"
           key={key}
           color="primary"
-          disabled={false}
           onClick={openDownloadStructuresDialog}
           startIcon={<CloudDownload />}
         >

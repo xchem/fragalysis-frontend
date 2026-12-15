@@ -2,20 +2,21 @@ import fs from 'fs';
 import { runInNewContext } from 'vm';
 import ts from 'typescript';
 import { hexToRgb } from '@mui/material';
-import { MoorhenMoleculeRepresentation } from 'moorhen';
+import { MoleculeRepresentation as MoorhenMoleculeRepresentation } from 'moorhen/react-lib';
 import MoorhenViewerAdapter from './MoorhenViewerAdapter';
 import * as viewerConfig from '../config/viewer';
 jest.mock('./contacts/createContactWorker', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../config/viewer', () => ({ __esModule: true, USE_NGL_STYLE_INTERACTIONS: true }));
 
-jest.mock('moorhen', () => {
+jest.mock('moorhen/react-lib', () => {
   const action = type => payload => ({ type, payload });
   return {
-    MoorhenMoleculeRepresentation: jest.fn(),
+    MoleculeRepresentation: jest.fn(),
     addMolecule: action('addMolecule'),
     showMolecule: action('showMolecule'),
     removeMolecule: action('removeMolecule'),
     setBackgroundColor: action('setBackgroundColor'),
+    setDefaultBondSmoothness: action('setDefaultBondSmoothness'),
     setAmbient: action('setAmbient'),
     setDiffuse: action('setDiffuse'),
     setSpecular: action('setSpecular'),
@@ -37,9 +38,7 @@ const deferred = () => {
 // Execute the installed constructors and draw/build/show/hide lifecycle. Only
 // mesh generation, atom fetching and GPU allocation are replaced by fixtures.
 const installedRepresentation = () => {
-  const bundle = fs.readFileSync(require.resolve('moorhen'), 'utf8');
-  const marker = bundle.lastIndexOf('sourceMappingURL=data:');
-  const sourceMap = JSON.parse(Buffer.from(bundle.slice(bundle.indexOf('base64,', marker) + 7), 'base64').toString());
+  const sourceMap = JSON.parse(fs.readFileSync(require.resolve('moorhen/react-lib') + '.map', 'utf8'));
   const load = (suffix, dependencies = {}) => {
     const source = sourceMap.sourcesContent[sourceMap.sources.findIndex(name => name.endsWith(suffix))];
     const compiled = ts.transpileModule(source, {
@@ -51,23 +50,24 @@ const installedRepresentation = () => {
   };
   let id = 0;
   const utils = { guid: () => `native-${++id}`, centreOnGemmiAtoms: () => [0, 0, 0] };
-  const colour = load('/src/utils/MoorhenColourRule.tsx', { './utils': utils, '@mui/material': { hexToRgb } });
-  const representation = load('/src/utils/MoorhenMoleculeRepresentation.ts', {
-    './utils': utils,
-    './MoorhenColourRule': colour,
-    './enums': load('/src/utils/enums.ts'),
+  const colour = load('/src/utils/MoorhenColourRule.tsx', { './utils': utils, '@/utils/utils': { hexToRgb } });
+  const representation = load('/src/utils/Representation/MoorhenMoleculeRepresentation.ts', {
+    '../utils': utils,
+    '../MoorhenColourRule': colour,
+    './wormRadii': { defaultWormOptions: () => ({}) },
+    '../enums': load('/src/utils/enums.ts'),
     'react-redux': { batch: callback => callback() },
-    '../store/glRefSlice': Object.fromEntries(
+    '../../store/glRefSlice': Object.fromEntries(
       ['setDisplayBuffers', 'setLabelBuffers', 'setRequestDrawScene'].map(type => [
         type,
         payload => ({ type, payload })
       ])
     ),
-    '../WebGLgComponents/buildBuffers': {
+    '../../WebGLgComponents/buildBuffers': {
       buildBuffers: () => {},
       appendOtherData: object => [{ ...object, visible: true, clearBuffers: () => {} }]
     }
-  }).MoorhenMoleculeRepresentation;
+  }).MoleculeRepresentation;
   return representation;
 };
 
@@ -316,7 +316,16 @@ describe('representation appearance before first presentation', () => {
     ['LHS ligand', { OBJECT_TYPE: 'LIGAND', sdf_info: 'sdf' }, {}, 'CBs', 0.2, 1, 1],
     ['RHS ligand', { OBJECT_TYPE: 'LIGAND', sdf_info: 'sdf' }, { markAsRightSideLigand: true }, 'CBs', 0.11, 1, 1],
     ['protein', { OBJECT_TYPE: 'PROTEIN', prot_url: 'ATOM\n' }, {}, 'CRs', 0.1, 1, 1],
-    ['sidechains', { OBJECT_TYPE: 'HIT_PROTEIN', prot_url: 'ATOM\n' }, {}, 'CBs', 0.12, 1, 1],
+    ['sidechains', { OBJECT_TYPE: 'HIT_PROTEIN', prot_url: 'ATOM\n' }, {}, 'CBs', 0.065, 1, 1],
+    [
+      'sidechains with an empty saved representation list',
+      { OBJECT_TYPE: 'HIT_PROTEIN', prot_url: 'ATOM\n' },
+      { representations: [] },
+      'CBs',
+      0.065,
+      1,
+      1
+    ],
     ['artefacts', { OBJECT_TYPE: 'ARTEFACTS', artefacts_url: 'ATOM\n' }, {}, 'CBs', 0.06, 1, 1],
     ['complex', { OBJECT_TYPE: 'COMPLEX', prot_url: 'ATOM\n', sdf_info: 'sdf' }, {}, 'allHBonds', 0.1, 1, 1],
     ['sphere', { OBJECT_TYPE: 'SPHERE', coords: [1, 2, 3], radius: 3.4 }, {}, 'VdwSpheres', 0.1, 2, 1],
@@ -375,7 +384,7 @@ describe('representation appearance before first presentation', () => {
         const bondArgs = handle.nativeRepresentation.getBondArgs(style);
         expect(bondArgs[2]).toBe(width);
         expect(bondArgs[3]).toBe(label === 'LHS ligand' ? 2 : 1);
-        expect(bondArgs[7]).toBe(label === 'LHS ligand' ? 3 : 2);
+        expect(bondArgs[8]).toBe(label === 'LHS ligand' ? 3 : 2);
       }
       if (target.OBJECT_TYPE === 'COMPLEX') {
         expect(molecule.mergeMolecules).toHaveBeenCalledWith([ligand], false, false);
@@ -573,13 +582,14 @@ describe('representation appearance before first presentation', () => {
     )[0];
     expect(command.commandArgs).toStrictEqual([
       1,
-      [{ cid: '/*/*/*/*', rgba: [1, 0, 1, 1], applyColourToNonCarbonAtoms: uniform }],
+      [{ cid: '/*/*/*/*:*', rgba: [1, 0, 1, 1], applyColourToNonCarbonAtoms: uniform }],
       uniform
     ]);
     expect(state.glRef.displayBuffers.filter(buffer => buffer.visible)).toStrictEqual([existingBuffer]);
     atoms.resolve([]);
     const [handle] = await loading;
     expect(handle.params.colorScheme).toBe(uniform ? 'uniform' : 'element');
+    if (type === 'HIT_PROTEIN') expect(handle.nativeRepresentation.bondOptions.width).toBeCloseTo(0.065);
   });
 
   it('keeps a saved hidden representation undrawn, then uses its appearance when explicitly shown', async () => {

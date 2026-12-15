@@ -5,6 +5,7 @@ import { DENSITY_MAPS, OBJECT_TYPE } from '../components/nglView/constants';
 import { PREFIX } from '../constants/constants';
 import { copyRepresentationState } from './representationState';
 import { getMoorhenLigandFocus } from './moorhenAdapterUtils';
+import { getReviewLigandFocus, readReviewLigandAtoms } from './reviewLigandGeometry';
 
 const adaptersByStage = new WeakMap();
 
@@ -232,7 +233,38 @@ export class NglViewerAdapter extends ViewerAdapter {
   }
 
   centerOn(component, selection) {
+    this.reviewFocus?.abort();
     return selection === undefined ? component.autoView() : component.autoView(selection);
+  }
+
+  centerReviewLigands(ligands) {
+    const groups = ligands.map(({ name, sdf }) => {
+      const component = this.getObject(name);
+      const atoms = readReviewLigandAtoms(sdf);
+      // The pinned NGL SDF reader retains file order and coordinates, but discards isotope labels.
+      if (!component?.structure || component.structure.atomCount !== atoms.length) {
+        throw new Error(`Displayed atoms do not match the ligand file for ${name}.`);
+      }
+      const proxy = component.structure.getAtomProxy();
+      return atoms.map(({ mass }, index) => {
+        proxy.index = index;
+        const { x, y, z } = new Vector3().set(proxy.x, proxy.y, proxy.z).applyMatrix4(component.matrix);
+        return { x, y, z, mass };
+      });
+    });
+    const rotation = new Quaternion();
+    new Matrix4().fromArray(this.getOrientation().elements).decompose(new Vector3(), rotation, new Vector3());
+    const focus = getReviewLigandFocus(groups, rotation.toArray());
+    // A sphere about the chosen mass center still fits after horizontal alignment.
+    const radius = Math.max(1.5, focus.radius * 1.1);
+    const distance = -this.stage.getZoomForBox(new Box3(new Vector3(-radius, 0, 0), new Vector3(radius, 0, 0)));
+    if (!Number.isFinite(distance) || distance <= 0) throw new Error('Unable to fit the group in the current viewport.');
+    const matrix = new Matrix4().compose(
+      new Vector3().fromArray(focus.origin),
+      new Quaternion().fromArray(focus.quat4),
+      new Vector3(distance, distance, distance)
+    );
+    this.setOrientation(matrix.elements);
   }
 
   centerOnObjects(components = []) {
@@ -292,6 +324,7 @@ export class NglViewerAdapter extends ViewerAdapter {
   }
 
   setOrientation(orientation) {
+    this.reviewFocus?.abort();
     this.orientationAnimation?.finish('cancelled');
     this.stage.animationControls.clear?.();
     return this.stage.viewerControls.orient(this.normaliseOrientation(orientation).elements);
@@ -302,6 +335,7 @@ export class NglViewerAdapter extends ViewerAdapter {
   }
 
   animateOrientation(orientation, duration = 400, { signal } = {}) {
+    this.reviewFocus?.abort();
     this.orientationAnimation?.finish('cancelled');
     if (this.destroyed) return Promise.resolve({ status: 'destroyed' });
     if (signal?.aborted) return Promise.resolve({ status: 'cancelled' });
@@ -538,6 +572,7 @@ export class NglViewerAdapter extends ViewerAdapter {
   }
 
   destroy() {
+    this.reviewFocus?.abort();
     if (this.destroyPromise) return this.destroyPromise;
     this.destroyed = true;
     this.orientationAnimation?.finish('destroyed');

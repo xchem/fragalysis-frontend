@@ -1,7 +1,6 @@
 import { createSelector } from "reselect";
 import { TAG_META_CATEGORIES, isTagVisibleOnSide } from '../../components/preview/tags/utils/tagUtils';
 
-export const getMoleculeList = state => state.apiReducers.molecule_list;
 export const getAllMoleculeList = state => state.apiReducers.all_mol_lists;
 export const getCombinedTargetList = state => {
   let result = [];

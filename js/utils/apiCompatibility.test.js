@@ -55,6 +55,27 @@ describe('api compatibility with the installed Axios release', () => {
     });
   });
 
+  it('posts the export target as JSON and requests cancellable file bytes', async () => {
+    expect.hasAssertions();
+    await withAdapter(async adapter => {
+      const { token } = axios.CancelToken.source();
+      await api({
+        url: '/api/design-review-export/',
+        method: METHOD.POST,
+        data: { target_id: 123 },
+        responseType: 'blob',
+        cancelToken: token
+      });
+      const config = adapter.mock.calls[0][0];
+      expect(config.responseType).toBe('blob');
+      expect(config.cancelToken).toBe(token);
+      expect(axios.getUri(config)).toBe('/api/design-review-export/');
+      expect(config.data).toBe(JSON.stringify({ target_id: 123 }));
+      expect(config.headers['Content-Type']).toBe('application/json');
+      expect(config.headers['X-CSRFToken']).toBe('compatibility-token');
+    });
+  });
+
   it('passes multipart image uploads through without serializing their native handles', async () => {
     expect.hasAssertions();
     await withAdapter(async adapter => {

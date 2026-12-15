@@ -1,30 +1,6 @@
 import { MOL_ATTRIBUTES } from './redux/constants';
 import { moleculeProperty } from './helperConstants';
 
-export const getFilteredMoleculesCount = (molecules, filter) => {
-  let count = 0;
-  for (let molecule of molecules) {
-    let add = true; // By default molecule passes filter
-    for (let attr of MOL_ATTRIBUTES) {
-      if (!attr.filter) continue;
-      const lowAttr = attr.key.toLowerCase();
-      const attrValue = molecule[lowAttr];
-      if (attrValue < filter.filter[attr.key].minValue || attrValue > filter.filter[attr.key].maxValue) {
-        add = false;
-        break; // Do not loop over other attributes
-      }
-    }
-    if (add) {
-      count = count + 1;
-    }
-  }
-  return count;
-};
-
-export const getAttrDefinition = attr => {
-  return MOL_ATTRIBUTES.find(molAttr => molAttr.key === attr);
-};
-
 export const filterMolecules = (molecules, filter) => {
   // 1. Filter
   let filteredMolecules = [];

@@ -4,7 +4,6 @@ const generalObj = new General();
 
 class Snapshots {
   elements = {
-    waiting: () => cy.wait(3000),
     createSnapshotButton: () => cy.get('#new-snapshot-button-id'),
     renameSnapshotButton: () => cy.get('button.MuiButton-containedPrimary'),
     updateSnapshotButton: () =>

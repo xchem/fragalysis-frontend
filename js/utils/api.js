@@ -36,7 +36,7 @@ export const getCsrfToken = () => getCookie('csrftoken');
 
 export const METHOD = { GET: 'GET', POST: 'POST', PUT: 'PUT', DELETE: 'DELETE', PATCH: 'PATCH', HEAD: 'HEAD' };
 
-export const api = ({ url, method, headers, data, cancel, params }) => {
+export const api = ({ url, method, headers, data, cancel, cancelToken, params, responseType }) => {
   // url && console.log(`${url}`);
   // data && console.log(`${data}`);
   const requestMethod = method !== undefined ? method : METHOD.GET;
@@ -66,10 +66,13 @@ export const api = ({ url, method, headers, data, cancel, params }) => {
       data
     ),
     data,
-    cancelToken: new CancelToken(function executor(c) {
-      // An executor function receives a cancel function as a parameter
-      cancel = c;
-    })
+    responseType,
+    cancelToken:
+      cancelToken ||
+      new CancelToken(function executor(c) {
+        // An executor function receives a cancel function as a parameter
+        cancel = c;
+      })
   });
 };
 

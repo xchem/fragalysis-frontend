@@ -2,21 +2,12 @@ import { generateProteinObject } from '../../nglView/generatingObjects';
 import { SUFFIX, VIEWS } from '../../../constants/constants';
 import { loadObject, setOrientation } from '../../../reducers/ngl/dispatchActions';
 import { reloadSummaryReducer } from '../summary/redux/actions';
-import { reloadCompoundsReducer, resetCurrentCompoundsSettings } from '../compounds/redux/actions';
+import { reloadCompoundsReducer } from '../compounds/redux/actions';
 import { reloadMoleculeReducer } from '../molecule/redux/actions';
-import { removeAllNglComponents, setProteinLoadingState } from '../../../reducers/ngl/actions';
-import { resetLoadedSnapshots, resetProjectsReducer } from '../../projects/redux/actions';
-import { resetSelectionState } from '../../../reducers/selection/actions';
-import { URLS } from '../../routes/constants';
-import { resetDatasetsState } from '../../datasets/redux/actions';
-import { setProteinIsLoaded, setProteinIsLoading, setTargetOn } from '../../../reducers/api/actions';
-import { resetViewerControlsState } from '../viewerControls/redux/actions';
-// eslint-disable-next-line import/extensions
-import packageMetadata from '../../../../package.json';
+import { setProteinLoadingState } from '../../../reducers/ngl/actions';
+import { setProteinIsLoaded, setProteinIsLoading } from '../../../reducers/api/actions';
 import { getProjectsForTarget } from '../utils';
 import { asViewerAdapter } from '../../../viewer';
-
-const { default_squonk_project } = packageMetadata;
 
 const loadProtein = nglView => (dispatch, getState) => {
   const state = getState();
@@ -108,93 +99,10 @@ export const shouldLoadProtein = ({
   }
 };
 
-export const loadProteinOfRestoringActions = ({ nglViewList }) => (dispatch, getState) => {
-  dispatch(setProteinLoadingState(false));
-  Promise.all(
-    nglViewList.map(nglView =>
-      dispatch(loadProtein(nglView)).finally(() => {
-        dispatch(setOrientation(nglView.id, asViewerAdapter(nglView.stage).getOrientation()));
-      })
-    )
-  )
-    .then(() => {
-      dispatch(setProteinLoadingState(true));
-    })
-    .catch(error => {
-      dispatch(setProteinLoadingState(false));
-      throw new Error(error);
-    });
-};
-
 export const reloadPreviewReducer = newState => dispatch => {
   dispatch(reloadSummaryReducer(newState.summary));
   dispatch(reloadCompoundsReducer(newState.compounds));
   dispatch(reloadMoleculeReducer(newState.molecule));
-};
-
-export const unmountPreviewComponent = (stages = []) => dispatch => {
-  stages.forEach(stage => {
-    if (stage.stage !== undefined || stage.stage !== null) {
-      dispatch(removeAllNglComponents(asViewerAdapter(stage.stage)));
-    }
-  });
-
-  // dispatch(resetTrackingState());
-  // dispatch(resetNglTrackingState());
-
-  dispatch(resetCurrentCompoundsSettings(true));
-  dispatch(resetProjectsReducer());
-
-  dispatch(resetSelectionState());
-  dispatch(resetDatasetsState());
-
-  dispatch(resetViewerControlsState());
-};
-
-export const resetReducersForRestoringActions = () => dispatch => {
-  dispatch(resetSelectionState());
-  dispatch(resetDatasetsState());
-  dispatch(resetViewerControlsState());
-};
-
-export const resetReducersBetweenSnapshots = (stages = []) => dispatch => {
-  stages.forEach(stage => {
-    if (stage.stage !== undefined || stage.stage !== null) {
-      dispatch(removeAllNglComponents(asViewerAdapter(stage.stage)));
-    }
-  });
-
-  dispatch(resetLoadedSnapshots());
-  dispatch(resetSelectionState());
-  dispatch(resetDatasetsState());
-  dispatch(setTargetOn(undefined));
-  dispatch(resetViewerControlsState());
-};
-
-export const switchBetweenSnapshots = ({ nglViewList, projectID, snapshotID, history }) => (dispatch, getState) => {
-  if (projectID && snapshotID) {
-    dispatch(resetReducersBetweenSnapshots(nglViewList));
-    history.push(`${URLS.projects}${projectID}/${snapshotID}`);
-  } else {
-    throw new Error('ProjectID or SnapshotID is missing!');
-  }
-};
-
-export const getSquonkProject = () => (dispatch, getState) => {
-  let squonkProject = null;
-
-  const state = getState();
-  const allTargets = state.apiReducers.target_id_list;
-  const currentTargetId = state.apiReducers.target_on;
-  const currentTarget = allTargets?.find(t => t.id === currentTargetId);
-
-  squonkProject = currentTarget?.default_squonk_project;
-
-  if (!squonkProject) {
-    squonkProject = default_squonk_project;
-  }
-
-  return squonkProject;
 };
 
 export const getProjectsForSelectedTarget = () => (dispatch, getState) => {

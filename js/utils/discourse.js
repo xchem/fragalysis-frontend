@@ -83,13 +83,6 @@ export const getExistingPost = projectName => {
   });
 };
 
-export const getProjectPosts = projectName => {
-  return api({
-    url: `${base_url}/api/discourse_post/?post_title=${encodeURIComponent(projectName)}`,
-    method: METHOD.GET
-  });
-};
-
 export const openDiscourseLink = url => {
   if (url.includes('http')) {
     window.open(`${url}`, '_blank');

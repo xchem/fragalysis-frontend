@@ -22,24 +22,41 @@ import { setNglOrientation } from './actions';
 import { isBulkLigand } from './bulkLigands';
 import { LHS_BULK_LIGAND_CONCURRENCY } from '../../config/viewer';
 
+const BULK_PREPARATION_GROUP_SIZE = 20;
+
+// Coordinates have already been fetched and claimed by the per-object queue.
+// Release their Redux preparation work together so React can batch the updates.
+const waitForBulkPreparation = queue =>
+  new Promise(resolve => {
+    queue.push(resolve);
+    if (queue.length !== 1) return;
+    const release = () => {
+      queue.splice(0, BULK_PREPARATION_GROUP_SIZE).forEach(proceed => proceed());
+      if (queue.length) setTimeout(release, 16);
+    };
+    setTimeout(release, 16);
+  });
+
 export const useDisplayLigandLHS = () => {
   const dispatch = useDispatch();
   const runStructureOperation = useStructureOperationQueue();
-  const bulkLoading = useRef(new Map());
+  const bulkLoading = useRef(new Set());
+  const completedBulk = useRef(new Set());
+  const readyCoordinates = useRef([]);
+  const refillTimer = useRef(null);
   const mounted = useRef(false);
   const [bulkLoadVersion, setBulkLoadVersion] = useState(0);
 
   useEffect(() => {
     mounted.current = true;
     const activeLoads = bulkLoading.current;
+    const completed = completedBulk.current;
     return () => {
       mounted.current = false;
-      activeLoads.forEach((timer, id) => {
-        if (timer !== null) {
-          clearTimeout(timer);
-          activeLoads.delete(id);
-        }
-      });
+      clearTimeout(refillTimer.current);
+      refillTimer.current = null;
+      completed.forEach(id => activeLoads.delete(id));
+      completed.clear();
     };
   }, []);
 
@@ -56,12 +73,15 @@ export const useDisplayLigandLHS = () => {
   const displayLigand = useCallback(
     async ligandData => {
       const data = allObservations.find(obs => obs.id === ligandData.id);
-      if (!data) return;
+      if (!data) throw new Error('Ligand observation is unavailable.');
       const colourToggle = getRandomColor(data);
       const molId = generateMoleculeId(data);
 
       try {
         let moleculeObject = await dispatch(generateMoleculeObject(data, colourToggle));
+        if (isBulkLigand(ligandData) && bulkLoading.current.size > BULK_PREPARATION_GROUP_SIZE) {
+          await waitForBulkPreparation(readyCoordinates.current);
+        }
         let qualityInformation = dispatch(readQualityInformation(moleculeObject.name, moleculeObject.sdf_info));
 
         let hasAdditionalInformation =
@@ -79,6 +99,7 @@ export const useDisplayLigandLHS = () => {
             target: Object.assign({ display_div: VIEWS.MAJOR_VIEW }, moleculeObject),
             stage,
             previousRepresentations: ligandData.representations,
+            bulkLigand: isBulkLigand(ligandData),
             loadQuality: hasAdditionalInformation,
             quality: qualityInformation,
             center: ligandData.center
@@ -103,7 +124,7 @@ export const useDisplayLigandLHS = () => {
   const removeLigand = useCallback(
     async ligandData => {
       const data = allObservations.find(obs => obs.id === ligandData.id);
-      if (!data) return;
+      if (!data) throw new Error('Ligand observation is unavailable.');
       // A bulk ligand may be deselected before it starts downloading. Deletion
       // needs only its name and must still await any native load/disposal by name.
       await dispatch(
@@ -152,15 +173,19 @@ export const useDisplayLigandLHS = () => {
       // observation ID so repeated effects/duplicate intents cannot spend slots.
       // Leave waiting intents in Redux so deselection/snapshot replacement takes
       // effect before they start, without retaining stale loading callbacks.
-      bulkLoading.current.set(data.id, null);
+      bulkLoading.current.add(data.id);
       const resume = () => {
         if (!mounted.current) return;
-        // Yield a browser task even when coordinates/native work were cached.
-        const timer = setTimeout(() => {
-          bulkLoading.current.delete(data.id);
+        completedBulk.current.add(data.id);
+        if (refillTimer.current !== null) return;
+        // A native batch can finish many ligands together. Refill their slots
+        // in one browser task and let React reconcile the queue once.
+        refillTimer.current = setTimeout(() => {
+          refillTimer.current = null;
+          completedBulk.current.forEach(id => bulkLoading.current.delete(id));
+          completedBulk.current.clear();
           setBulkLoadVersion(version => version + 1);
         }, 0);
-        bulkLoading.current.set(data.id, timer);
       };
       runStructureOperation(data, displayLigand).then(resume, resume);
     });

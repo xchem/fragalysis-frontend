@@ -335,6 +335,58 @@ var require_signals = __commonJS({
   }
 });
 
+// scripts/contact-detector/contact-graph.js
+function contactGraph(structure, receptor, ligand, contacts, data, profile) {
+  const ligandOffset = structure.atomCount - ligand.atomCount;
+  const receptorIndices = [];
+  receptor.eachAtom((a) => receptorIndices.push(a.index));
+  const partnerAtom = (index) => {
+    const a = receptor.getAtomProxy(receptorIndices[index]);
+    return {
+      atomname: a.atomname,
+      serial: a.serial,
+      element: a.element,
+      resname: a.resname,
+      resno: a.resno,
+      inscode: a.inscode,
+      chainname: a.chainname,
+      chainid: a.chainid,
+      modelIndex: a.modelIndex,
+      water: a.isWater(),
+      altloc: a.altloc
+    };
+  };
+  const ligandAtoms = [];
+  ligand.eachAtom((a) => ligandAtoms.push({ element: a.element, formalCharge: a.formalCharge, coords: [a.x, a.y, a.z] }));
+  const edges = [];
+  data.picking.array.forEach((pick, row) => {
+    const { index1, index2, type } = contacts.contactStore;
+    const sets = [index1[pick], index2[pick]].map((feature) => Array.from(contacts.features.atomSets[feature]));
+    const ligandSide = sets.findIndex((set) => set.every((idx) => idx >= ligandOffset));
+    if (ligandSide < 0 || !sets[1 - ligandSide].every((idx) => idx < ligandOffset)) return;
+    const partnerAtoms = sets[1 - ligandSide].map(partnerAtom);
+    const distance = Math.hypot(
+      ...[0, 1, 2].map((axis) => data.position1[row * 3 + axis] - data.position2[row * 3 + axis])
+    );
+    edges.push({
+      type: type[pick],
+      ligandAtoms: sets[ligandSide].map((idx) => idx - ligandOffset),
+      partnerAtoms,
+      distance,
+      distanceKind: sets.every((set) => set.length === 1) ? "atom\u2013atom" : "feature-centre"
+    });
+  });
+  return {
+    schema: 1,
+    provider: "ngl",
+    version: "2.0.0-dev.37",
+    profile,
+    warnings: profile.conformer ? [`Using receptor conformer ${profile.conformer} with common atoms.`] : [],
+    ligandAtoms,
+    contacts: edges
+  };
+}
+
 // src/math/Vector2.js
 function Vector2(x, y) {
   this.x = x || 0;
@@ -17480,7 +17532,7 @@ var selection = (value) => {
   if (result.selection.error) throw new Error(`Invalid contact selection: ${result.selection.error}`);
   return result;
 };
-async function detectContacts({ pdb, sdf, parameters = {}, environment = false }) {
+async function detectContacts({ pdb, sdf, parameters = {}, environment = false, diagram = false, altloc = "" }) {
   const structures = [];
   const views = [];
   const parse = async (Parser2, text) => {
@@ -17496,10 +17548,38 @@ async function detectContacts({ pdb, sdf, parameters = {}, environment = false }
   try {
     const LigandParser = (sdf == null ? void 0 : sdf.includes("V3000")) ? SdfV3000Parser : sdf_parser_default;
     let structure = await parse(pdb ? pdb_parser_default : LigandParser, pdb || sdf);
+    let ligand;
+    let receptor;
+    let conformer = "";
+    if (diagram && (!sdf || !pdb)) throw new Error("Missing receptor or ligand coordinates.");
     if (sdf && pdb) {
-      const ligand = await parse(LigandParser, sdf);
+      ligand = await parse(LigandParser, sdf);
       if (!ligand.atomCount) throw new Error("Contact ligand contains no readable atoms");
-      structure = concatStructures("contacts", view(structure, "not ligand"), ligand);
+      receptor = view(structure, "not ligand");
+      if (diagram) {
+        if (!receptor.atomCount) throw new Error("Unsupported receptor coordinate file.");
+        if (structure.modelStore.count !== 1 || ligand.modelStore.count !== 1)
+          throw new Error("Unsupported multiple coordinate models.");
+        const alternatives = /* @__PURE__ */ new Set();
+        const molecularIonAtoms = [];
+        receptor.eachAtom((atom) => {
+          if (atom.isIon() && atom.residueStore.atomCount[atom.residueIndex] > 1) molecularIonAtoms.push(atom.index);
+          else if (atom.altloc) alternatives.add(atom.altloc);
+        });
+        if (alternatives.size) {
+          conformer = altloc && altloc !== "0" ? altloc : [...alternatives].sort()[0];
+          if (!/^[A-Za-z0-9]$/.test(conformer) || !alternatives.has(conformer))
+            throw new Error("Unsupported receptor conformer for this observation.");
+          receptor = view(structure, `not ligand and (% or %${conformer})`);
+        }
+        if (molecularIonAtoms.length) {
+          const allowed = receptor.atomSet.clone();
+          molecularIonAtoms.forEach((index) => allowed.clear(index));
+          receptor = view(structure, allowed.toSeleString());
+        }
+        if (!receptor.atomCount) throw new Error("Unsupported receptor with no polymer, water or monatomic ions.");
+      }
+      structure = concatStructures("contacts", receptor, ligand);
       structures.push(structure);
     }
     if (!structure.atomCount) throw new Error("Contact structure contains no readable atoms");
@@ -17521,6 +17601,8 @@ async function detectContacts({ pdb, sdf, parameters = {}, environment = false }
     }
     const data = getContactData(contacts, selected, { ...params, radius: params.radiusSize * params.radiusScale });
     const types = Uint8Array.from(data.picking.array, (index) => contacts.contactStore.type[index]);
+    if (diagram)
+      return { graph: contactGraph(structure, receptor, ligand, contacts, data, { ...params, sele, conformer }) };
     return { position1: data.position1, position2: data.position2, color: data.color, radius: data.radius, types };
   } finally {
     views.reverse().forEach((item) => item.dispose());

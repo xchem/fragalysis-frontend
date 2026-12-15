@@ -167,17 +167,6 @@ export const loadFromServer = ({
 //   });
 // };
 
-export const loadAllMolsFromMolGroup = ({ url, mol_group }) => {
-  return api({ url }).then(response => {
-    let list = [];
-    response.data.results.forEach(r => {
-      let result = getNumberFromCode(r.code);
-      list.push({ ...r, number: result.number });
-    });
-    return { mol_group: mol_group, molecules: list };
-  });
-};
-
 // export const loadAllMolsForAllMolGroups = (list_type, mol_group_list, target_on) => {
 //   let allMols = {};
 //   for (let i = 0; i < mol_group_list.length; i++) {

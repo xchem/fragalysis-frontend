@@ -1,7 +1,3 @@
-/**
- * Row in Hit navigator
- */
-
 import React, { memo, useEffect, useState, useRef, useContext, useCallback, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Button, GridLegacy as Grid, IconButton, Popper, CircularProgress } from '@mui/material';
@@ -12,8 +8,6 @@ import classNames from 'classnames';
 import { VIEWS } from '../../../../../../constants/constants';
 import { NglContext } from '../../../../../nglView/nglProvider';
 import {
-  addVector,
-  removeVector,
   addHitProtein,
   removeHitProtein,
   addArtefactChain,
@@ -22,11 +16,8 @@ import {
   removeComplex,
   addSurface,
   removeSurface,
-  addDensity,
-  removeDensity,
   addLigand,
   removeLigand,
-  getDensityMapData,
   withDisabledMoleculeNglControlButton,
   getCategoryById
 } from '../../../redux/dispatchActions';
@@ -35,12 +26,11 @@ import {
   setDeselectedAll,
   setMoleculeForTagEdit,
   setTagEditorOpen,
-  setIsLHSCmpTagEdit,
   removeProteinSettings
 } from '../../../../../../reducers/selection/actions';
 import { centerOnLigandByMoleculeID } from '../../../../../../reducers/ngl/dispatchActions';
 import { getRandomColor } from '../../../utils/color';
-import { DEFAULT_TAG_COLOR, getAllTagsForLHSCmp } from '../../../../tags/utils/tagUtils';
+import { DEFAULT_TAG_COLOR } from '../../../../tags/utils/tagUtils';
 import useClipboard from 'react-use-clipboard';
 import Popover from '@mui/material/Popover';
 import Typography from '@mui/material/Typography';
@@ -48,22 +38,10 @@ import { Edit } from '@mui/icons-material';
 import { DJANGO_CONTEXT } from '../../../../../../utils/djangoContext';
 import { getFontColorByBackgroundColor } from '../../../../../../utils/colors';
 import { CopyDataTable } from '../../copyDataTable';
-import { getCurrentTarget } from '../../../../../../reducers/api/selectors';
-import { DENSITY_MAP_TYPES, MAP_RENDERING_MODES } from '../../../utils/constants';
-import DensityButtonPopover from './DensityButtonPopover';
 import ProteinButtonPopover, { DEFAULT_PROTEIN_SETTINGS } from './ProteinButtonPopover';
 import RichTooltip from '../../../../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../../../../tooltip/TooltipPathContext';
-import { isAnyInspirationTurnedOn } from '../../../../../datasets/redux/selectors';
-import { setCrossReferenceCompoundName, setIsOpenCrossReferenceDialog } from '../../../../../datasets/redux/actions';
-import {
-  setIsObsInspirationDialogOpen,
-  setObsInspirationDialogObsIds,
-  setObsInspirationDialogPoseId
-} from '../../../../../../reducers/selection/actions';
-import { isCompoundFromVectorSelector } from '../../../../compounds/redux/dispatchActions';
-import { LHS_OBSERVATION_VIEW_CONFIG } from '../../viewConfigs';
-import { getDefaultComputedInspirations } from '../../../utils/computedInspirations';
+import { getDetailControlsWidth, LHS_OBSERVATION_VIEW_CONFIG } from '../../viewConfigs';
 import { hasPoseTransferStateForPose } from '../../../poseTransfer';
 import { usePoseRowSelection } from '../../hooks/usePoseRowSelection';
 import { PoseTransferButtons } from '../../../poseTransferButtons';
@@ -71,10 +49,6 @@ import { PoseTransferButtons } from '../../../poseTransferButtons';
 const DETAIL_TEXT_ACTION_BUFFER = 28;
 const DETAIL_SINGLE_CONTROL_WIDTH = 24;
 const DETAIL_MIN_TEXT_WIDTH = 24;
-const DETAIL_CONTROLS_WIDTH = {
-  lhs: 116,
-  rhs: 100
-};
 const DETAIL_LOCATION_CONTROL_WIDTH = 22;
 const DETAIL_CONTROL_BUTTON_WIDTH = 13;
 
@@ -156,7 +130,6 @@ const useStyles = makeStyles(theme => ({
     borderColor: theme.palette.background.divider,
     borderStyle: 'solid solid solid none',
     flex: '0 0 auto',
-    width: DETAIL_CONTROLS_WIDTH.lhs,
     minWidth: DETAIL_SINGLE_CONTROL_WIDTH,
     maxWidth: '100%',
     overflow: 'hidden',
@@ -544,7 +517,7 @@ export const DetailView = memo(
     observations,
     ligandRepresentations = undefined,
     viewConfig = LHS_OBSERVATION_VIEW_CONFIG,
-    getComputedInspirations = undefined,
+    detailControlProps,
     previousPose = null,
     nextPose = null,
     poseTransferConfig,
@@ -553,47 +526,10 @@ export const DetailView = memo(
     onPoseTransfer
   }) => {
     const [proteinSettings, setProteinSettings] = useState(DEFAULT_PROTEIN_SETTINGS);
-    const [densityPopoverAnchor, setDensityPopoverAnchor] = useState(null);
-    const [densityPopoverOpen, setDensityPopoverOpen] = useState(false);
     const [proteinPopoverAnchor, setProteinPopoverAnchor] = useState(null);
     const [proteinPopoverOpen, setProteinPopoverOpen] = useState(false);
 
-    const [loadingInspiration, setLoadingInspiration] = useState(false);
-    const [loadingReference, setLoadingReference] = useState(false);
-
-    const showCrossReferenceModal = false;
-    const hideFButton = viewConfig.kind === 'lhs';
-    const isRHSView = viewConfig.kind === 'rhs';
-
-    const isObsInspirationDialogOpen = useSelector(state => state.selectionReducers.isObsInspirationDialogOpen);
-    const obsInspirationDialogPoseId = useSelector(state => state.selectionReducers.obsInspirationDialogPoseId);
-
-    const handleDensityPopoverClose = () => {
-      setDensityPopoverOpen(false);
-      setDensityPopoverAnchor(null);
-    };
-
-    const [densityTooltipOpen, setDensityTooltipOpen] = React.useState(false);
     const [proteinTooltipOpen, setProteinTooltipOpen] = React.useState(false);
-
-    const handleTooltipOpen = () => {
-      if (!densityPopoverOpen) {
-        setDensityTooltipOpen(true);
-      }
-    };
-
-    const handleTooltipClose = () => {
-      setDensityTooltipOpen(false);
-    };
-
-    const handleDensityButtonContextMenu = event => {
-      event.preventDefault();
-
-      setDensityTooltipOpen(false);
-
-      setDensityPopoverAnchor(event.currentTarget);
-      setDensityPopoverOpen(true);
-    };
 
     const handleProteinButtonContextMenu = event => {
       event.preventDefault();
@@ -619,8 +555,6 @@ export const DetailView = memo(
       setProteinTooltipOpen(false);
     };
 
-    // const [countOfVectors, setCountOfVectors] = useState('-');
-    // const [cmpds, setCmpds] = useState('-');
     const selectedAll = useRef(false);
     const currentID = (data && data.id) || undefined;
     const classes = useStyles();
@@ -638,8 +572,6 @@ export const DetailView = memo(
     const isRowTagEditorOpen =
       tagEditorOpen && (molForTagEditId || []).some(id => observations.some(obs => obs.id === id));
 
-    const [hasMap, setHasMap] = useState(false);
-
     const { getNglView } = useContext(NglContext);
     const stage = getNglView(VIEWS.MAJOR_VIEW) && getNglView(VIEWS.MAJOR_VIEW).stage;
 
@@ -653,72 +585,20 @@ export const DetailView = memo(
       return result;
     }, [data, observations]);
 
-    const isAtLeastOneObservationOnDensity = list => {
-      let result = false;
-
-      if (list && list.length > 0 && observations && observations.length > 0) {
-        for (const obs of observations) {
-          const isPresent = list.some(d => obs.id === d.id);
-          if (isPresent) {
-            result = true;
-            break;
-          }
-        }
-      }
-
-      return result;
-    };
-
-    useEffect(() => {
-      for (let i = 0; i < observations.length; i++) {
-        const obs = observations[i];
-        if (
-          (obs?.proteinData?.diff_info || obs?.proteinData?.sigmaa_info || obs?.proteinData?.event_info) &&
-          (!obs?.proteinData?.diff_info.endsWith('None') ||
-            !obs?.proteinData?.sigmaa_info.endsWith('None') ||
-            !obs?.proteinData?.event_info.endsWith('None'))
-        ) {
-          setHasMap(true);
-          break;
-        }
-      }
-    }, [observations]);
-
     const rowSelection = usePoseRowSelection(observations);
-    // const currentTarget = useSelector(state => getCurrentTarget(state));
     const aliasOrder = useSelector(state => state.apiReducers.target_on_aliases);
-    const computedInspirations = useMemo(() => {
-      if (getComputedInspirations) {
-        return getComputedInspirations({ data, observations });
-      }
-
-      return getDefaultComputedInspirations({ data, observations });
-    }, [data, getComputedInspirations, observations]);
-
-    const isAnyInspirationOn = useSelector(state => isAnyInspirationTurnedOn(state, computedInspirations));
     const hasTransferableState = useSelector(state =>
       hasPoseTransferStateForPose({ state, pose: data, config: poseTransferConfig })
     );
-    const isFromVectorSelector = isCompoundFromVectorSelector(data);
-
-    const activeTarget = useSelector(state => getCurrentTarget(state));
-    const defaultMapType = activeTarget?.settings?.electron_density_map_type || DENSITY_MAP_TYPES.EVENT;
-    const defaultMapRendering =
-      activeTarget?.settings?.electron_density_rendering_mode || MAP_RENDERING_MODES.WIREFRAME;
-
     const isLigandOn = rowSelection.ligands.length > 0;
     const isProteinOn = rowSelection.proteins.length > 0;
     const isArtefactChainOn = rowSelection.artefacts.length > 0;
     // C stands for contacts now
     const isComplexOn = rowSelection.complexes.length > 0;
     const isSurfaceOn = rowSelection.surfaces.length > 0;
-    const isDensityOn = rowSelection.densities.length > 0;
-    const isVectorOn = rowSelection.vectors.length > 0;
 
     const hasAllValuesOn = isLigandOn && isProteinOn && isArtefactChainOn && isComplexOn;
     const hasSomeValuesOn = !hasAllValuesOn && (isLigandOn || isProteinOn || isArtefactChainOn || isComplexOn);
-
-    let isWireframeStyle = defaultMapRendering === MAP_RENDERING_MODES.WIREFRAME ? true : false;
 
     const disableMoleculeNglControlButtons =
       useSelector(state => state.previewReducers.molecule.disableNglControlButtons[currentID]) || {};
@@ -773,9 +653,21 @@ export const DetailView = memo(
       return canonSitesTag ? canonSitesTag : null;
     }, [tagCategories]);
 
+    const toggleRowTagEditor = useCallback(() => {
+      if (isRowTagEditorOpen) {
+        dispatch(setTagEditorOpen(false));
+        dispatch(setMoleculeForTagEdit([]));
+        dispatch(viewConfig.resetTagEditorOwner());
+      } else {
+        dispatch(viewConfig.setTagEditorOwner());
+        dispatch(setMoleculeForTagEdit(observations.map(obs => obs.id)));
+        dispatch(setTagEditorOpen(true));
+        handleRef();
+      }
+    }, [dispatch, handleRef, isRowTagEditorOpen, observations, viewConfig]);
+
     const generateTagPopover = useCallback(() => {
-      // console.log('generateTagPopover');
-      const allTagsData = getAllTagsForLHSCmp(observations, tagList, tagCategories, viewConfig.kind);
+      const allTagsData = viewConfig.getDetailTags(observations, tagList, tagCategories);
       const allData = allTagsData.filter(
         tagData =>
           !tagData.hidden &&
@@ -852,18 +744,8 @@ export const DetailView = memo(
                       <IconButton
                         color={'inherit'}
                         disabled={!modifiedObjects}
-                        onClick={() => {
-                          if (isRowTagEditorOpen) {
-                            dispatch(setTagEditorOpen(false));
-                            dispatch(setMoleculeForTagEdit([]));
-                            dispatch(setIsLHSCmpTagEdit(false));
-                          } else {
-                            dispatch(setIsLHSCmpTagEdit(!isRHSView));
-                            dispatch(setMoleculeForTagEdit(observations.map(obs => obs.id)));
-                            dispatch(setTagEditorOpen(true));
-                            handleRef();
-                          }
-                        }}
+                        data-row-tag-editor-toggle
+                        onClick={toggleRowTagEditor}
                         style={{ padding: 0, paddingBottom: 3, marginRight: 5, position: 'right' }}
                         // className={classes.editIcon}
                       >
@@ -913,18 +795,8 @@ export const DetailView = memo(
                     <IconButton
                       color={'inherit'}
                       disabled={!modifiedObjects}
-                      onClick={() => {
-                        if (isRowTagEditorOpen) {
-                          dispatch(setTagEditorOpen(false));
-                          dispatch(setMoleculeForTagEdit([]));
-                          dispatch(setIsLHSCmpTagEdit(false));
-                        } else {
-                          dispatch(setIsLHSCmpTagEdit(!isRHSView));
-                          dispatch(setMoleculeForTagEdit(observations.map(obs => obs.id)));
-                          dispatch(setTagEditorOpen(true));
-                          handleRef();
-                        }
-                      }}
+                      data-row-tag-editor-toggle
+                      onClick={toggleRowTagEditor}
                       style={{ padding: 0, paddingBottom: 3, paddingRight: 5, cursor: 'pointer' }}
                       // className={classes.editIcon}
                     >
@@ -946,7 +818,7 @@ export const DetailView = memo(
             >
               <Popper
                 open={open}
-                placement={isRHSView ? 'left-start' : 'right-start'}
+                placement={viewConfig.tagPopoverPlacement}
                 anchorEl={tagPopoverOpen}
                 style={{ display: 'flex' }}
               >
@@ -957,8 +829,7 @@ export const DetailView = memo(
                     background: '',
                     width: '320px',
                     display: 'flex',
-                    marginLeft: isRHSView ? 0 : 8,
-                    marginRight: isRHSView ? 8 : 0
+                    ...viewConfig.tagPopoverMargin
                   }}
                 >
                   <Grid alignItems="center" direction="row" container>
@@ -994,18 +865,8 @@ export const DetailView = memo(
           <IconButton
             color={'inherit'}
             disabled={!modifiedObjects}
-            onClick={() => {
-              if (isRowTagEditorOpen) {
-                dispatch(setTagEditorOpen(false));
-                dispatch(setMoleculeForTagEdit([]));
-                dispatch(setIsLHSCmpTagEdit(false));
-              } else {
-                dispatch(setIsLHSCmpTagEdit(!isRHSView));
-                dispatch(setMoleculeForTagEdit(observations.map(obs => obs.id)));
-                dispatch(setTagEditorOpen(true));
-                handleRef();
-              }
-            }}
+            data-row-tag-editor-toggle
+            onClick={toggleRowTagEditor}
             style={{ padding: 0, paddingBottom: 8, paddingRight: 5, cursor: 'pointer' }}
             // className={classes.editIcon}
           >
@@ -1021,21 +882,18 @@ export const DetailView = memo(
       classes.paper,
       classes.popover,
       classes.tagPopover,
-      dispatch,
       getCanonSitesTagCategory,
       getConformerSitesTagCategory,
-      isRHSView,
       observations,
       open,
       resolveTagBackgroundColor,
       resolveTagForegroundColor,
-      handleRef,
       tagCategories,
-      isRowTagEditorOpen,
+      toggleRowTagEditor,
       tagEditorOpen,
       tagList,
       tagPopoverOpen,
-      viewConfig.kind
+      viewConfig
     ]);
 
     const addNewLigand = (skipTracking = false) => {
@@ -1250,126 +1108,6 @@ export const DetailView = memo(
       setLoadingSurface(false);
     };
 
-    const removeSelectedDensity = () => {
-      // const firstObs = getFirstObservationWithDensity();
-      observations.forEach(obs => {
-        if (isAtLeastOneObservationOnDensity([obs])) {
-          dispatch(removeDensity(stage, obs, colourToggle, isWireframeStyle));
-        }
-      });
-    };
-
-    const addNewDensity = async densityObject => {
-      dispatch(
-        withDisabledMoleculeNglControlButton(currentID, 'ligand', async () => {
-          await dispatch(
-            withDisabledMoleculeNglControlButton(currentID, 'density', async () => {
-              // const firstObs = getFirstObservationWithDensity();
-              const firstObs = getMainObservation();
-              await dispatch(addDensity(firstObs, densityObject));
-            })
-          );
-        })
-      );
-    };
-
-    const [loadingDensity, setLoadingDensity] = useState(false);
-
-    const isDensityAvailable = url => {
-      if (!url || url.endsWith('None')) {
-        return false;
-      }
-      return true;
-    };
-
-    const onDensity = () => {
-      setLoadingDensity(true);
-      if (!isDensityOn) {
-        // let firstObs = getFirstObservationWithDensity();
-        let firstObs = getMainObservation();
-        dispatch(getDensityMapData(firstObs)).then(r => {
-          if (r) {
-            const densityObject = {};
-            densityObject.id = firstObs.id;
-            densityObject.isWireframeStyle = isWireframeStyle;
-            densityObject.color = colourToggle;
-            densityObject.contour_event = 1.0;
-            densityObject.contour_2FoFc = 1.2;
-            densityObject.contour_FoFc = 3.0;
-            if (defaultMapType === DENSITY_MAP_TYPES.EVENT) {
-              //this is ugly but more "elegant/clever" way is to unreadable
-              if (isDensityAvailable(firstObs?.proteinData?.event_info)) {
-                densityObject.render_event = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.sigmaa_info)) {
-                densityObject.render_2FoFc = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.diff_info)) {
-                densityObject.render_FoFc = true;
-              }
-            } else if (defaultMapType === DENSITY_MAP_TYPES._2FoFc) {
-              if (isDensityAvailable(firstObs?.proteinData?.sigmaa_info)) {
-                densityObject.render_2FoFc = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.event_info)) {
-                densityObject.render_event = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.diff_info)) {
-                densityObject.render_FoFc = true;
-              }
-            } else if (defaultMapType === DENSITY_MAP_TYPES.FoFC) {
-              if (isDensityAvailable(firstObs?.proteinData?.diff_info)) {
-                densityObject.render_FoFc = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.event_info)) {
-                densityObject.render_event = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.sigmaa_info)) {
-                densityObject.render_2FoFc = true;
-              }
-            } else {
-              //unknown type so defaulting first available
-              if (isDensityAvailable(firstObs?.proteinData?.event_info)) {
-                densityObject.render_event = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.sigmaa_info)) {
-                densityObject.render_2FoFc = true;
-              } else if (isDensityAvailable(firstObs?.proteinData?.diff_info)) {
-                densityObject.render_FoFc = true;
-              }
-            }
-            addNewDensity(densityObject);
-          }
-        });
-      } else {
-        removeSelectedDensity();
-      }
-      setLoadingDensity(false);
-    };
-
-    const removeSelectedVector = () => {
-      const selectedObs = rowSelection.vectors;
-      for (const obs of selectedObs) {
-        dispatch(removeVector(stage, obs));
-      }
-    };
-
-    const addNewVector = () => {
-      dispatch(
-        withDisabledMoleculeNglControlButton(currentID, 'vector', async () => {
-          const firstObs = getMainObservation();
-          if (firstObs) {
-            await dispatch(addVector(stage, firstObs));
-          }
-        })
-      );
-    };
-
-    const [loadingVector, setLoadingVector] = useState(false);
-
-    const onVector = () => {
-      setLoadingVector(true);
-      if (isVectorOn === false) {
-        addNewVector();
-      } else {
-        removeSelectedVector();
-      }
-      setLoadingVector(false);
-    };
-
     const setCalledFromAll = () => {
       let isSelected = selectedAll.current === true;
       if (isSelected) {
@@ -1393,8 +1131,6 @@ export const DetailView = memo(
     );
 
     const groupMoleculeLPCControlButtonDisabled = disableL || disableP || disableC;
-    const shouldRenderDetailTrailingButtons =
-      viewConfig.shouldRenderDetailTrailingButtons?.({ data, observations }) ?? true;
 
     const getDisplayName = useCallback(
       (shortened = false) => {
@@ -1444,24 +1180,13 @@ export const DetailView = memo(
         DETAIL_CONTROL_BUTTON_WIDTH,
         DETAIL_CONTROL_BUTTON_WIDTH,
         DETAIL_CONTROL_BUTTON_WIDTH,
-        DETAIL_CONTROL_BUTTON_WIDTH
+        DETAIL_CONTROL_BUTTON_WIDTH,
+        ...viewConfig.trailingControls.map(control => control.width)
       ];
-
-      if (shouldRenderDetailTrailingButtons) {
-        return widths.concat(DETAIL_CONTROL_BUTTON_WIDTH, DETAIL_CONTROL_BUTTON_WIDTH);
-      }
-
-      if (!hideFButton) {
-        widths.push(DETAIL_CONTROL_BUTTON_WIDTH);
-      }
-
-      if (showCrossReferenceModal) {
-        widths.push(DETAIL_CONTROL_BUTTON_WIDTH);
-      }
 
       if (poseTransferConfig) widths.push(19, 19);
       return widths;
-    }, [hideFButton, poseTransferConfig, shouldRenderDetailTrailingButtons, showCrossReferenceModal]);
+    }, [poseTransferConfig, viewConfig.trailingControls]);
 
     const detailLayout = useMemo(() => {
       const availableWidth = Number(detailWidth) || 0;
@@ -1469,8 +1194,7 @@ export const DetailView = memo(
       const codeWidth = measureTextWidth(mainObservation?.code || '', '700 14.4px Roboto, Arial, sans-serif');
       const displayNameWidth = measureTextWidth(getDisplayName() || '', '400 12.8px Roboto, Arial, sans-serif');
       const preferredTextWidth = Math.ceil(Math.max(codeWidth, displayNameWidth) + DETAIL_TEXT_ACTION_BUFFER);
-      const fullControlsWidth = (DETAIL_CONTROLS_WIDTH[viewConfig.kind] || DETAIL_CONTROLS_WIDTH.lhs) +
-        (poseTransferConfig?.controlsWidth || 0);
+      const fullControlsWidth = getDetailControlsWidth(viewConfig, poseTransferConfig);
 
       if (!availableWidth) {
         return {
@@ -1479,9 +1203,11 @@ export const DetailView = memo(
         };
       }
 
+      // The text column also contains the properties button. Keep space for the name before packing controls.
+      const minTextColumnWidth = Math.min(preferredTextWidth, DETAIL_TEXT_ACTION_BUFFER + DETAIL_MIN_TEXT_WIDTH);
       const maxControlsWidth = Math.max(
         DETAIL_SINGLE_CONTROL_WIDTH,
-        Math.min(fullControlsWidth, availableWidth - DETAIL_MIN_TEXT_WIDTH)
+        Math.min(fullControlsWidth, availableWidth - minTextColumnWidth)
       );
       const controlsWidth =
         maxControlsWidth >= fullControlsWidth
@@ -1492,14 +1218,11 @@ export const DetailView = memo(
         controlsWidth: Math.ceil(controlsWidth),
         textColumnWidth: Math.max(DETAIL_MIN_TEXT_WIDTH, Math.min(preferredTextWidth, availableWidth - controlsWidth))
       };
-    }, [detailWidth, getDisplayName, getMainObservation, poseTransferConfig, viewConfig.kind, visibleControlButtonWidths]);
+    }, [detailWidth, getDisplayName, getMainObservation, poseTransferConfig, viewConfig, visibleControlButtonWidths]);
 
     const [anchorElTable, setAnchorElTable] = useState(null);
     useEffect(() => {
       if (!poseTransferResetKey) return;
-      setDensityPopoverOpen(false);
-      setDensityPopoverAnchor(null);
-      setDensityTooltipOpen(false);
       setProteinPopoverOpen(false);
       setProteinPopoverAnchor(null);
       setProteinTooltipOpen(false);
@@ -1513,146 +1236,6 @@ export const DetailView = memo(
       setAnchorElTable(null);
     };
     const popoverOpen = Boolean(anchorElTable);
-
-    const generateLastButtons = () => {
-      return shouldRenderDetailTrailingButtons ? (
-        <>
-          <RichTooltip
-            path="electronDensity"
-            open={densityTooltipOpen}
-            onOpen={handleTooltipOpen}
-            onClose={handleTooltipClose}
-            disableHoverListener={densityPopoverOpen}
-            disableFocusListener={densityPopoverOpen}
-            disableTouchListener={densityPopoverOpen}
-          >
-            <Grid item>
-              <Button
-                id={'detail-view-electron-density-' + index}
-                variant="outlined"
-                className={classNames(classes.contColButton, {
-                  [classes.contColButtonSelected]: isDensityOn
-                })}
-                onClick={() => onDensity()}
-                onContextMenu={handleDensityButtonContextMenu}
-                disabled={!hasMap || disableMoleculeNglControlButtons.density}
-              >
-                D
-                {loadingDensity && (
-                  <CircularProgress
-                    className={classNames(classes.buttonLoadingOverlay, {
-                      [classes.buttonSelectedLoadingOverlay]: isDensityOn
-                    })}
-                  />
-                )}
-              </Button>
-
-              <Popover
-                open={densityPopoverOpen}
-                anchorEl={densityPopoverAnchor}
-                onClose={handleDensityPopoverClose}
-                anchorOrigin={{ vertical: 'center', horizontal: 'right' }}
-                transformOrigin={{ vertical: 'center', horizontal: 'left' }}
-              >
-                <DensityButtonPopover mol={getMainObservation()} />
-              </Popover>
-            </Grid>
-          </RichTooltip>
-          <RichTooltip path="vectors">
-            <Grid item>
-              <Button
-                id={'detail-view-vectors-' + index}
-                variant="outlined"
-                className={classNames(classes.contColButton, {
-                  [classes.contColButtonSelected]: isVectorOn
-                })}
-                onClick={() => onVector()}
-                disabled={disableMoleculeNglControlButtons.vector}
-              >
-                V
-                {loadingVector && (
-                  <CircularProgress
-                    className={classNames(classes.buttonLoadingOverlay, {
-                      [classes.buttonSelectedLoadingOverlay]: isVectorOn
-                    })}
-                  />
-                )}
-              </Button>
-            </Grid>
-          </RichTooltip>
-        </>
-      ) : (
-        <>
-          {!hideFButton && (
-            <RichTooltip path="computedInspirations">
-              <Grid item>
-                <Button
-                  variant="outlined"
-                  className={classNames(classes.contColButton, {
-                    [classes.contColButtonSelected]: isAnyInspirationOn
-                  })}
-                  onClick={() => {
-                    setLoadingInspiration(true);
-                    if (!isObsInspirationDialogOpen || obsInspirationDialogPoseId !== currentID) {
-                      handleRef();
-                      dispatch(setObsInspirationDialogObsIds(computedInspirations));
-                      dispatch(setObsInspirationDialogPoseId(currentID));
-                      dispatch(setIsObsInspirationDialogOpen(true));
-                    } else {
-                      dispatch(setIsObsInspirationDialogOpen(false));
-                      dispatch(setObsInspirationDialogPoseId(0));
-                    }
-                    setLoadingInspiration(false);
-                  }}
-                  disabled={isFromVectorSelector}
-                >
-                  F
-                  {loadingInspiration && (
-                    <CircularProgress
-                      className={classNames(classes.buttonLoadingOverlay, {
-                        [classes.buttonSelectedLoadingOverlay]: isAnyInspirationOn
-                      })}
-                    />
-                  )}
-                </Button>
-              </Grid>
-            </RichTooltip>
-          )}
-          {showCrossReferenceModal && (
-            <RichTooltip path="crossReference">
-              <Grid item>
-                <Button
-                  variant="outlined"
-                  className={classNames(classes.contColButton, {
-                    // [classes.contColButtonSelected]: isAnyInspirationOn
-                  })}
-                  onClick={() => {
-                    setLoadingReference(true);
-                    dispatch(setCrossReferenceCompoundName(moleculeTitle));
-                    dispatch(setIsOpenCrossReferenceDialog(true));
-                    // TODO
-                    // if (setRef) {
-                    //   setRef(outsideRef.current);
-                    // }
-                    setLoadingReference(false);
-                  }}
-                  disabled={isFromVectorSelector}
-                >
-                  X
-                  {loadingReference && (
-                    <CircularProgress
-                      className={classNames(classes.buttonLoadingOverlay, {
-                        // [classes.buttonSelectedLoadingOverlay]: isAnyInspirationOn
-                      })}
-                    />
-                  )}
-                </Button>
-              </Grid>
-            </RichTooltip>
-          )}
-        </>
-      );
-    };
 
     return (
       <Grid
@@ -1929,7 +1512,24 @@ export const DetailView = memo(
                   </Button>
                 </Grid>
               </RichTooltip>
-              {generateLastButtons()}
+              {viewConfig.trailingControls.map(({ key, Component }) => (
+                <Component
+                  key={key}
+                  classes={classes}
+                  data={data}
+                  index={index}
+                  currentID={currentID}
+                  observations={observations}
+                  mainObservation={getMainObservation()}
+                  rowSelection={rowSelection}
+                  stage={stage}
+                  colourToggle={colourToggle}
+                  disableMoleculeNglControlButtons={disableMoleculeNglControlButtons}
+                  poseTransferResetKey={poseTransferResetKey}
+                  handleRef={handleRef}
+                  {...detailControlProps}
+                />
+              ))}
               {poseTransferConfig && hasTransferableState && (
                 <Grid item>
                   <PoseTransferButtons

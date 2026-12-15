@@ -28,7 +28,6 @@
     "eslint-plugin-import": "patch:eslint-plugin-import@npm%3A2.27.5#~/.yarn/patches/eslint-plugin-import-npm-2.27.5-35b044b26f.patch",
     "test-exclude@npm:^6.0.0": "patch:test-exclude@npm%3A6.0.0#~/.yarn/patches/test-exclude-npm-6.0.0-3fb03d69df.patch"
   },
-  "default_squonk_project": "project-8f32b412-8329-4469-a39c-8581efa93796",
   "description": "Frontend for fragalysis",
   "main": "webpack.config.js",
   "scripts": {
@@ -80,6 +79,7 @@
     "@mui/x-charts": "9.10.0",
     "@mui/x-tree-view": "8.29.2",
     "@redux-devtools/extension": "4.0.0",
+    "@reduxjs/toolkit": "2.12.0",
     "@rjsf/core": "6.6.2",
     "@rjsf/mui": "6.6.2",
     "@rjsf/utils": "6.6.2",
@@ -102,7 +102,7 @@
     "markdown-to-jsx": "^7.7.17",
     "moment": "^2.31.0",
     "moment-timezone": "^0.5.34",
-    "moorhen": "0.22.7",
+    "moorhen": "1.2.0-beta.0",
     "ngl": "2.0.0-dev.37",
     "notistack": "3.0.2",
     "plotly.js-dist-min": "^3.1.1",

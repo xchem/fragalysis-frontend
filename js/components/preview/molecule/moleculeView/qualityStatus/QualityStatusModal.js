@@ -59,7 +59,7 @@ const useStyles = makeStyles(theme => ({
 }));
 
 export const QualityStatusModal = memo(
-  ({ openModal, onModalClose, statuses, latestPeerReviews, site_observation, anchorElQualityStatus }) => {
+  ({ openModal, onModalClose, statuses, latestPeerReviews, site_observation, anchorElQualityStatus, readOnly = false }) => {
     const getMainQualityStatusObject = useCallback(() => {
       return statuses?.find(status => status.main_status === true);
     }, [statuses]);
@@ -70,10 +70,6 @@ export const QualityStatusModal = memo(
     const [selectedStatus, setSelectedStatus] = useState(getMainQualityStatusObject()?.status || QUALITY_STATUSES.NONE);
 
     const { toastInfo } = useContext(ToastContext);
-
-    const getPeerReviews = useCallback(() => {
-      return statuses?.filter(status => status.main_status === false);
-    }, [statuses]);
 
     const getDateDifference = useCallback(date => {
       const now = new Date();
@@ -159,7 +155,7 @@ export const QualityStatusModal = memo(
                   props={{ className: classes.mainStatusLight }}
                 />
               </Grid>
-              {DJANGO_CONTEXT.pk && (
+              {DJANGO_CONTEXT.pk && !readOnly && (
                 <>
                   <Grid className={classes.gridItem} item xs={4}>
                     <Typography variant="body1">Set status:</Typography>
@@ -221,7 +217,7 @@ export const QualityStatusModal = memo(
                   )
                 );
               })}
-              {DJANGO_CONTEXT.pk && (
+              {DJANGO_CONTEXT.pk && !readOnly && (
                 <Grid className={classes.gridItem} item xs>
                   <RichTooltip path="addPeerReview">
                     <IconButton size="small" onClick={addPeerReview}>

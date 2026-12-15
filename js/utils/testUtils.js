@@ -12,5 +12,3 @@ export function getAction(store, type) {
 
   return Promise.resolve(null);
 }
-
-export const getActionType = (actionCreator = {}) => actionCreator().type;

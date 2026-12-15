@@ -25,12 +25,12 @@ describe('Moorhen proof resources', () => {
 
     expect(fetchImpl).toHaveBeenNthCalledWith(
       1,
-      '/bundles/moorhen/baby-gru/tutorials/moorhen-tutorial-structure-number-1.pdb',
+      '/bundles/moorhen/MoorhenAssets/tutorials/moorhen-tutorial-structure-number-1.ent',
       undefined
     );
     expect(fetchImpl).toHaveBeenNthCalledWith(
       2,
-      '/bundles/moorhen/baby-gru/tutorials/moorhen-tutorial-map-number-1.mtz',
+      '/bundles/moorhen/MoorhenAssets/tutorials/moorhen-tutorial-map-number-1.mtz',
       undefined
     );
     expect(files.map(file => file.name)).toEqual(MOORHEN_TUTORIAL_FILES.map(file => file.fileName));

@@ -26,11 +26,6 @@ export const appendToListOfSnapshots = snapshot => ({
   payload: snapshot
 });
 
-export const setIsLoadingListOfSnapshots = isLoading => ({
-  type: constants.SET_IS_LOADING_LIST_OF_SNAPSHOTS,
-  payload: isLoading
-});
-
 export const setSharedSnapshot = (sharedSnapshot = initSharedSnapshot) => ({
   type: constants.SET_SHARED_SNAPSHOT,
   payload: sharedSnapshot
@@ -64,11 +59,6 @@ export const setDontShowShareSnapshot = dontShow => ({
 export const setDownloadStructuresDialogOpen = show => ({
   type: constants.SET_DOWNLOAD_STRUCTURES_DIALOG_OPEN,
   payload: show
-});
-
-export const setSnapshotIsDirty = isDirty => ({
-  type: constants.SET_SNAPSHOT_IS_DIRTY,
-  payload: isDirty
 });
 
 export const setSnapshotEditDialogOpen = isOpen => ({

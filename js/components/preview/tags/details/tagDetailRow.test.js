@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
-import TagDetailRow from './tagDetailRow';
+import TagDetailRowLHS from './tagDetailRowLHS';
 import { ThemeProvider } from '../../../../ui/styles';
 import { getTheme } from '../../../../theme';
 import { selectionReducers } from '../../../../reducers/selection/selectionReducers';
@@ -38,7 +38,7 @@ describe('tag row startup', () => {
       <Provider store={store}>
         <ThemeProvider theme={getTheme()}>
           <Profiler id="tag" onRender={commits}>
-            <TagDetailRow tag={tag} moleculesToEditIds={ids} moleculesToEdit={molecules} side="lhs" />
+            <TagDetailRowLHS tag={tag} moleculesToEditIds={ids} moleculesToEdit={molecules} />
           </Profiler>
         </ThemeProvider>
       </Provider>

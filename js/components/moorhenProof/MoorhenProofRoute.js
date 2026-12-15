@@ -3,24 +3,13 @@ import { Box, CircularProgress, Typography } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { Provider } from 'react-redux';
-import {
-  MoorhenContainer,
-  MoorhenReduxStore,
-  emptyMaps,
-  emptyMolecules,
-  emptyVectors,
-  resetBackupSettings,
-  resetGeneralStates,
-  resetHoveringStates,
-  resetMapContourSettings,
-  resetSceneSettings
-} from 'moorhen';
+import { MoorhenContainer, createMoorhenStore, MoorhenMenuSystem, MoorhenInstanceProvider } from 'moorhen/react-lib';
 import { moorhenProofConfig } from '../../config/moorhenProof';
 import { assertMoorhenTutorialLoaded, fetchMoorhenTutorialFiles } from './moorhenProofResources';
 import { initializeMoorhenCcp4Module } from './moorhenCcp4';
 import MoorhenViewerAdapter from '../../viewer/MoorhenViewerAdapter';
 
-const MOORHEN_NAVBAR_HEIGHT = 48;
+const assetRoot = `${moorhenProofConfig.assetUrl}/MoorhenAssets`;
 
 const createMemoryStorage = () => {
   const items = new Map();
@@ -37,23 +26,10 @@ const createMemoryStorage = () => {
   };
 };
 
-const getMoorhenInitializationState = () => {
-  const { cootInitialized, userPreferencesMounted } = MoorhenReduxStore.getState().generalStates;
+const getMoorhenInitializationState = store => {
+  const { cootInitialized, userPreferencesMounted } = store.getState().generalStates;
 
   return cootInitialized === true && userPreferencesMounted === true;
-};
-
-const resetMoorhenStore = store => {
-  [
-    emptyMolecules,
-    emptyMaps,
-    emptyVectors,
-    resetGeneralStates,
-    resetSceneSettings,
-    resetBackupSettings,
-    resetHoveringStates,
-    resetMapContourSettings
-  ].forEach(createAction => store.dispatch(createAction()));
 };
 
 const MoorhenProofStatus = ({ status, counts, error }) => {
@@ -102,9 +78,11 @@ const MoorhenProofStatus = ({ status, counts, error }) => {
   );
 };
 
-const MoorhenProofViewer = () => {
+const MoorhenProofViewer = ({ store }) => {
+  const [menuSystem] = useState(() => new MoorhenMenuSystem());
   const containerRef = useRef(null);
   const glRef = useRef(null);
+  const instanceRef = useRef(null);
   const timeCapsuleRef = useRef(null);
   const commandCentre = useRef(null);
   const moleculesRef = useRef(null);
@@ -119,17 +97,14 @@ const MoorhenProofViewer = () => {
   const [counts, setCounts] = useState({ molecules: 0, maps: 0 });
   const [error, setError] = useState('');
   const [ccp4ModuleReady, setCcp4ModuleReady] = useState(false);
-  const isMoorhenInitialized = useSyncExternalStore(
-    MoorhenReduxStore.subscribe,
-    getMoorhenInitializationState,
-    getMoorhenInitializationState
-  );
-  const monomerLibraryPath = `${moorhenProofConfig.assetUrl}/baby-gru/monomers`;
+  const readReady = useCallback(() => getMoorhenInitializationState(store), [store]);
+  const isMoorhenInitialized = useSyncExternalStore(store.subscribe, readReady, readReady);
+  const monomerLibraryPath = `${assetRoot}/monomers`;
 
   useEffect(() => {
     let isMounted = true;
 
-    initializeMoorhenCcp4Module({ assetUrl: moorhenProofConfig.assetUrl })
+    initializeMoorhenCcp4Module({ assetUrl: `${assetRoot}/wasm` })
       .then(() => {
         if (isMounted) {
           setCcp4ModuleReady(true);
@@ -145,13 +120,6 @@ const MoorhenProofViewer = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
-
-  const getMoorhenDimensions = useCallback(() => {
-    const width = containerRef.current ? containerRef.current.clientWidth : window.innerWidth;
-    const height = containerRef.current ? containerRef.current.clientHeight : window.innerHeight;
-
-    return [Math.max(width, 1), Math.max(height - MOORHEN_NAVBAR_HEIGHT, 1)];
   }, []);
 
   useEffect(() => {
@@ -177,9 +145,10 @@ const MoorhenProofViewer = () => {
         }
 
         viewerAdapterRef.current = new MoorhenViewerAdapter({
+          instance: instanceRef.current,
           commandCentre,
           glRef,
-          store: MoorhenReduxStore,
+          store,
           monomerLibraryPath,
           containerElement: containerRef
         });
@@ -189,7 +158,7 @@ const MoorhenProofViewer = () => {
           center: true
         });
         await viewerAdapterRef.current.loadMap(files[1], { name: files[1].name, ext: 'mtz', autoRead: true });
-        const loadedCounts = assertMoorhenTutorialLoaded(MoorhenReduxStore);
+        const loadedCounts = assertMoorhenTutorialLoaded(store);
 
         if (isMounted) {
           setCounts(loadedCounts);
@@ -209,7 +178,7 @@ const MoorhenProofViewer = () => {
       isMounted = false;
       abortController.abort();
     };
-  }, [ccp4ModuleReady, isMoorhenInitialized, monomerLibraryPath]);
+  }, [ccp4ModuleReady, isMoorhenInitialized, monomerLibraryPath, store]);
 
   useEffect(
     () => () => {
@@ -226,40 +195,39 @@ const MoorhenProofViewer = () => {
       data-moorhen-proof-route
       sx={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', bgcolor: '#000' }}
     >
-      <MoorhenContainer
-        glRef={glRef}
-        timeCapsuleRef={timeCapsuleRef}
-        commandCentre={commandCentre}
-        moleculesRef={moleculesRef}
-        mapsRef={mapsRef}
-        activeMapRef={activeMapRef}
-        lastHoveredAtomRef={lastHoveredAtomRef}
-        videoRecorderRef={videoRecorderRef}
-        urlPrefix={`${moorhenProofConfig.assetUrl}/baby-gru`}
-        monomerLibraryPath={monomerLibraryPath}
-        setMoorhenDimensions={getMoorhenDimensions}
-        disableFileUploads
-        viewOnly
-        allowScripting={false}
-        backupStorageInstance={backupStorageRef.current}
-        store={MoorhenReduxStore}
-      />
+      {ccp4ModuleReady && (
+        <MoorhenInstanceProvider menuSystem={menuSystem}>
+          <MoorhenContainer
+            moorhenInstanceRef={instanceRef}
+            parentElementRef={containerRef}
+            glRef={glRef}
+            timeCapsuleRef={timeCapsuleRef}
+            commandCentre={commandCentre}
+            moleculesRef={moleculesRef}
+            mapsRef={mapsRef}
+            activeMapRef={activeMapRef}
+            lastHoveredAtomRef={lastHoveredAtomRef}
+            videoRecorderRef={videoRecorderRef}
+            urlPrefix={assetRoot}
+            monomerLibraryPath={monomerLibraryPath}
+            disableFileUploads
+            viewOnly
+            allowScripting={false}
+            backupStorageInstance={backupStorageRef.current}
+          />
+        </MoorhenInstanceProvider>
+      )}
       <MoorhenProofStatus status={status} counts={counts} error={error} />
     </Box>
   );
 };
 
 const MoorhenProofRoute = () => {
-  const storePreparedRef = useRef(false);
-
-  if (!storePreparedRef.current) {
-    resetMoorhenStore(MoorhenReduxStore);
-    storePreparedRef.current = true;
-  }
+  const [store] = useState(createMoorhenStore);
 
   return (
-    <Provider store={MoorhenReduxStore}>
-      <MoorhenProofViewer />
+    <Provider store={store}>
+      <MoorhenProofViewer store={store} />
     </Provider>
   );
 };

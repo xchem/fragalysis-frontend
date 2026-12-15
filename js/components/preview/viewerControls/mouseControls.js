@@ -1,7 +1,8 @@
 import React, { memo } from 'react';
 import { Drawer } from '../../common/Navigation/Drawer';
-import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
+import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { makeStyles } from '../../../ui/styles';
+import { mouseControlsByViewer } from './mouseControlsByViewer';
 
 const useStyles = makeStyles(theme => ({
   td: {
@@ -9,51 +10,41 @@ const useStyles = makeStyles(theme => ({
   }
 }));
 
-export const MouseControls = memo(({ open, onClose }) => {
+export const MouseControls = memo(({ viewerEngine, open, onClose }) => {
   const classes = useStyles();
 
-  const rows = [
-    { key: 'scroll', effect: 'zoom scene' },
-    { key: 'scroll-ctrl', effect: 'move near clipping plane' },
-    { key: 'scroll-shift', effect: 'move near clipping plane and far fog' },
-    { key: 'scroll-alt', effect: 'change isolevel of isosurfaces' },
-    { key: 'drag-right', effect: 'pan/translate scene' },
-    { key: 'drag-middle', effect: 'zoom scene' },
-    { key: 'drag left', effect: 'rotate scene' },
-    { key: 'drag-shift-right', effect: 'zoom scene' },
-    { key: 'drag-left+right', effect: 'zoom scene' },
-    { key: 'drag-ctrl-right', effect: 'pan/translate hovered component' },
-    { key: 'drag-ctrl-left', effect: 'rotate hovered component' },
-    { key: 'clickPick-middle', effect: 'auto view picked component element' },
-    { key: 'hoverPick', effect: 'show tooltip for hovered component element' },
-    { key: 'i', effect: 'toggle stage spinning' },
-    { key: 'k', effect: 'toggle stage rocking' },
-    { key: 'p', effect: 'pause all stage animations' },
-    { key: 'r', effect: 'reset stage auto view' }
-  ];
+  const controls = mouseControlsByViewer[viewerEngine];
+  const title = `Mouse controls (${controls?.name ?? viewerEngine})`;
 
   return (
-    <Drawer title="Mouse controls" open={open} onClose={onClose}>
-      <TableContainer>
-        <Table size="small" aria-label="mouse controls table">
-          <TableHead>
-            <TableRow>
-              <TableCell className={classes.td}>Key</TableCell>
-              <TableCell className={classes.td}>Effect</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((row, index) => (
-              <TableRow key={index}>
-                <TableCell component="th" scope="row" className={classes.td}>
-                  {row.key}
-                </TableCell>
-                <TableCell className={classes.td}>{row.effect}</TableCell>
+    <Drawer title={title} open={open} onClose={onClose}>
+      {controls ? (
+        <TableContainer sx={{ width: 440, maxWidth: 'calc(100vw - 32px)' }}>
+          <Typography variant="body2" paragraph>
+            {controls.instructions}
+          </Typography>
+          <Table size="small" aria-label={title}>
+            <TableHead>
+              <TableRow>
+                <TableCell className={classes.td}>Input</TableCell>
+                <TableCell className={classes.td}>Action</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+            </TableHead>
+            <TableBody>
+              {controls.rows.map(([input, action]) => (
+                <TableRow key={input}>
+                  <TableCell component="th" scope="row" className={classes.td}>
+                    {input}
+                  </TableCell>
+                  <TableCell className={classes.td}>{action}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      ) : (
+        <Typography>Mouse controls have not been documented for this viewer.</Typography>
+      )}
     </Drawer>
   );
 });

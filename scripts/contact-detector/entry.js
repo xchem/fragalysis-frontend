@@ -1,5 +1,6 @@
 // Computation-only entry for the pinned, MIT-licensed contact detector.
 // No viewer, component, representation or GPU buffers enter this bundle.
+import { contactGraph } from './contact-graph';
 import PdbParser from 'reference/src/parser/pdb-parser';
 import SdfParser from 'reference/src/parser/sdf-parser';
 import SdfV3000Parser from './sdf-v3000-parser';
@@ -43,7 +44,7 @@ const selection = value => {
   return result;
 };
 
-export async function detectContacts({ pdb, sdf, parameters = {}, environment = false }) {
+export async function detectContacts({ pdb, sdf, parameters = {}, environment = false, diagram = false, altloc = '' }) {
   const structures = [];
   const views = [];
   const parse = async (Parser, text) => {
@@ -60,10 +61,41 @@ export async function detectContacts({ pdb, sdf, parameters = {}, environment = 
   try {
     const LigandParser = sdf?.includes('V3000') ? SdfV3000Parser : SdfParser;
     let structure = await parse(pdb ? PdbParser : LigandParser, pdb || sdf);
+    let ligand;
+    let receptor;
+    let conformer = '';
+    if (diagram && (!sdf || !pdb)) throw new Error('Missing receptor or ligand coordinates.');
     if (sdf && pdb) {
-      const ligand = await parse(LigandParser, sdf);
+      ligand = await parse(LigandParser, sdf);
       if (!ligand.atomCount) throw new Error('Contact ligand contains no readable atoms');
-      structure = concatStructures('contacts', view(structure, 'not ligand'), ligand);
+      receptor = view(structure, 'not ligand');
+      if (diagram) {
+        if (!receptor.atomCount) throw new Error('Unsupported receptor coordinate file.');
+        if (structure.modelStore.count !== 1 || ligand.modelStore.count !== 1)
+          throw new Error('Unsupported multiple coordinate models.');
+        // NGL concatenation drops alternate-location labels. Do not merge alternative conformers for analysis.
+        const alternatives = new Set();
+        const molecularIonAtoms = [];
+        receptor.eachAtom(atom => {
+          // NGL's "not ligand" includes named organic ions such as choline. A second copy of
+          // the SDF ligand in the PDB must not generate ligand-to-itself contacts.
+          if (atom.isIon() && atom.residueStore.atomCount[atom.residueIndex] > 1) molecularIonAtoms.push(atom.index);
+          else if (atom.altloc) alternatives.add(atom.altloc);
+        });
+        if (alternatives.size) {
+          conformer = altloc && altloc !== '0' ? altloc : [...alternatives].sort()[0];
+          if (!/^[A-Za-z0-9]$/.test(conformer) || !alternatives.has(conformer))
+            throw new Error('Unsupported receptor conformer for this observation.');
+          receptor = view(structure, `not ligand and (% or %${conformer})`);
+        }
+        if (molecularIonAtoms.length) {
+          const allowed = receptor.atomSet.clone();
+          molecularIonAtoms.forEach(index => allowed.clear(index));
+          receptor = view(structure, allowed.toSeleString());
+        }
+        if (!receptor.atomCount) throw new Error('Unsupported receptor with no polymer, water or monatomic ions.');
+      }
+      structure = concatStructures('contacts', receptor, ligand);
       structures.push(structure);
     }
     if (!structure.atomCount) throw new Error('Contact structure contains no readable atoms');
@@ -86,6 +118,8 @@ export async function detectContacts({ pdb, sdf, parameters = {}, environment = 
     }
     const data = getContactData(contacts, selected, { ...params, radius: params.radiusSize * params.radiusScale });
     const types = Uint8Array.from(data.picking.array, index => contacts.contactStore.type[index]);
+    if (diagram)
+      return { graph: contactGraph(structure, receptor, ligand, contacts, data, { ...params, sele, conformer }) };
     return { position1: data.position1, position2: data.position2, color: data.color, radius: data.radius, types };
   } finally {
     views.reverse().forEach(item => item.dispose());

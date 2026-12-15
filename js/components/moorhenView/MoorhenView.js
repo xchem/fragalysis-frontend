@@ -1,18 +1,21 @@
-import React, { memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import React, {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
+import { Alert, Box, CircularProgress, Typography } from '@mui/material';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import {
   MoorhenContainer,
-  MoorhenReduxStore,
-  emptyMaps,
-  emptyMolecules,
-  emptyVectors,
-  resetBackupSettings,
-  resetGeneralStates,
-  resetHoveringStates,
-  resetMapContourSettings,
-  resetSceneSettings
-} from 'moorhen';
+  createMoorhenStore,
+  MoorhenMenuSystem,
+  MoorhenInstanceProvider,
+  useMoorhenInstance
+} from 'moorhen/react-lib';
 import { NglContext } from '../nglView/nglProvider';
 import MoorhenViewerAdapter from '../../viewer/MoorhenViewerAdapter';
 import { moorhenProofConfig } from '../../config/moorhenProof';
@@ -22,51 +25,34 @@ import { setOrientationByInteraction } from '../../reducers/ngl/dispatchActions'
 import { viewerConfig } from '../../config/viewer';
 import { createViewerInitializationTelemetry } from '../../viewer/viewerTelemetry';
 import { installMoorhenWorkerBridge } from './moorhenWorkerBridge';
+import { createMemoryStorage } from './moorhenStorage';
 import { useInitialViewerPresentation } from './useInitialViewerPresentation';
 import { useMoorhenInteractionPreferences } from './useMoorhenInteractionPreferences';
+import { MOORHEN_INITIALIZATION_TIMEOUT_MS, useMoorhenStartupFailure } from './useMoorhenStartupFailure';
 import { NGL_VIEW_DEFAULT_VALUES } from '../nglView/constants';
 import { applyViewerParameters } from '../../reducers/ngl/viewParameters';
 import { normaliseMoorhenColour } from '../../viewer/moorhenAdapterUtils';
 
-const MOORHEN_INITIALIZATION_TIMEOUT_MS = 300000;
-let moorhenStorePrepared = false;
+const assetRoot = `${moorhenProofConfig.assetUrl}/MoorhenAssets`;
 
-const createMemoryStorage = () => {
-  const items = new Map();
-  return {
-    clear: async () => items.clear(),
-    getItem: async key => (items.has(key) ? items.get(key) : null),
-    keys: async () => Array.from(items.keys()),
-    removeItem: async key => items.delete(key),
-    setItem: async (key, value) => {
-      items.set(key, value);
-      return value;
-    }
-  };
-};
-
-const getMoorhenInitializationState = () => {
-  const { cootInitialized, userPreferencesMounted } = MoorhenReduxStore.getState().generalStates;
+const getMoorhenInitializationState = store => {
+  const { cootInitialized, userPreferencesMounted } = store.getState().generalStates;
   return cootInitialized === true && userPreferencesMounted === true;
 };
 
-const resetMoorhenStore = () => {
-  [
-    emptyMolecules,
-    emptyMaps,
-    emptyVectors,
-    resetGeneralStates,
-    resetSceneSettings,
-    resetBackupSettings,
-    resetHoveringStates,
-    resetMapContourSettings
-  ].forEach(createAction => MoorhenReduxStore.dispatch(createAction()));
-};
+function MainMoorhenContainer({ onStartupFailure, ...props }) {
+  const instance = useMoorhenInstance();
+  useMoorhenStartupFailure(instance, onStartupFailure);
+  return <MoorhenContainer {...props} />;
+}
 
 const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailure, sceneVisible, viewParams }) => {
   const { getViewerAdapter, registerNglView, unregisterNglView } = useContext(NglContext);
+  const [store] = useState(createMoorhenStore);
+  const [menuSystem] = useState(() => new MoorhenMenuSystem());
   const containerRef = useRef(null);
   const glRef = useRef(null);
+  const instanceRef = useRef(null);
   const timeCapsuleRef = useRef(null);
   const commandCentre = useRef(null);
   const moleculesRef = useRef(null);
@@ -80,20 +66,17 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
   const initializationTelemetryRef = useRef(null);
   const [ccp4ModuleReady, setCcp4ModuleReady] = useState(false);
   const [workerBridgeReady, setWorkerBridgeReady] = useState(false);
-  const [status, setStatus] = useState('Starting Moorhen runtimes...');
+  const [adapterReady, setAdapterReady] = useState(false);
+  const [cootRuntimeBits, setCootRuntimeBits] = useState(null);
   const [error, setError] = useState('');
   const viewParamsRef = useRef(viewParams);
   viewParamsRef.current = viewParams;
-  const extraNavBarMenus = useMoorhenInteractionPreferences(getViewerAdapter, div_id, status === 'Moorhen ready');
-  const isMoorhenInitialized = useSyncExternalStore(
-    MoorhenReduxStore.subscribe,
-    getMoorhenInitializationState,
-    getMoorhenInitializationState
-  );
-  const monomerLibraryPath = `${moorhenProofConfig.assetUrl}/baby-gru/monomers`;
-  const backgroundColor = normaliseMoorhenColour(
-    viewParams?.backgroundColor ?? NGL_VIEW_DEFAULT_VALUES.backgroundColor
-  ).hex;
+  useMoorhenInteractionPreferences(menuSystem, getViewerAdapter, div_id, adapterReady);
+  const readReady = useCallback(() => getMoorhenInitializationState(store), [store]);
+  const isMoorhenInitialized = useSyncExternalStore(store.subscribe, readReady, readReady);
+  const monomerLibraryPath = `${assetRoot}/monomers`;
+  const backgroundColor = normaliseMoorhenColour(viewParams?.backgroundColor ?? NGL_VIEW_DEFAULT_VALUES.backgroundColor)
+    .hex;
 
   if (!initializationTelemetryRef.current) {
     initializationTelemetryRef.current = createViewerInitializationTelemetry({
@@ -125,11 +108,6 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
     [clearInitializationTimeout, onInitializationFailure]
   );
 
-  const getMoorhenDimensions = useCallback(() => {
-    const element = containerRef.current;
-    return [Math.max(element?.clientWidth || 1, 1), Math.max(element?.clientHeight || 1, 1)];
-  }, []);
-
   useEffect(() => {
     let isMounted = true;
     initializationTelemetryRef.current.started();
@@ -151,7 +129,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
       );
     }, MOORHEN_INITIALIZATION_TIMEOUT_MS);
 
-    initializeMoorhenCcp4Module({ assetUrl: moorhenProofConfig.assetUrl })
+    initializeMoorhenCcp4Module({ assetUrl: `${assetRoot}/wasm` })
       .then(() => {
         if (isMounted && !initializationFinishedRef.current) setCcp4ModuleReady(true);
       })
@@ -171,7 +149,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
     let isMounted = true;
     let removeWorkerBridge = () => {};
 
-    installMoorhenWorkerBridge({ assetUrl: moorhenProofConfig.assetUrl })
+    installMoorhenWorkerBridge({ assetUrl: `${assetRoot}/wasm` })
       .then(cleanup => {
         if (!isMounted) {
           cleanup();
@@ -207,9 +185,10 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
 
     try {
       adapter = new MoorhenViewerAdapter({
+        instance: instanceRef.current,
         commandCentre,
         glRef,
-        store: MoorhenReduxStore,
+        store,
         monomerLibraryPath,
         containerElement: containerRef
       });
@@ -233,7 +212,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
       initializationFinishedRef.current = true;
       clearInitializationTimeout();
       initializationTelemetryRef.current.ready({ phase: 'adapter-registration' });
-      setStatus('Moorhen ready');
+      setAdapterReady(true);
     } catch (initializationError) {
       stopObservingSize();
       if (adapter) {
@@ -264,6 +243,7 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
     monomerLibraryPath,
     reportInitializationFailure,
     registerNglView,
+    store,
     unregisterNglView
   ]);
 
@@ -271,21 +251,48 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
     applyViewerParameters(getViewerAdapter(div_id), viewParams, NGL_VIEW_DEFAULT_VALUES);
   }, [div_id, getViewerAdapter, viewParams]);
 
+  useEffect(() => {
+    if (!adapterReady) return undefined;
+    let active = true;
+    const readRuntime = async () => {
+      try {
+        const reply = await commandCentre.current.cootCommand(
+          { command: 'is64bit', commandArgs: [], returnType: 'boolean' },
+          false
+        );
+        const { status: commandStatus, result: is64bit } = reply.data.result;
+        if (active && commandStatus === 'Completed' && typeof is64bit === 'boolean') {
+          setCootRuntimeBits(is64bit ? 64 : 32);
+        }
+      } catch (readError) {
+        if (active) console.warn('Unable to determine the active Coot runtime', readError);
+      }
+    };
+    readRuntime();
+    return () => {
+      active = false;
+    };
+  }, [adapterReady]);
+
   return (
-    <Provider store={MoorhenReduxStore}>
+    <Provider store={store}>
       <Box
         ref={containerRef}
         id={div_id}
         data-viewer-engine="moorhen"
+        data-moorhen-adapter-status={error ? 'error' : adapterReady ? 'ready' : 'initializing'}
+        data-coot-runtime-bits={cootRuntimeBits}
         data-initial-view-status={sceneVisible ? 'ready' : 'preparing'}
         sx={{
           position: 'relative',
+          // Keep native menus, labels and the status badge in the viewer's stacking context.
+          isolation: 'isolate',
           width: '100%',
           height: '100%',
           minHeight: 1,
           overflow: 'hidden',
           bgcolor: backgroundColor,
-          '& > .baby-gru': {
+          '& > .fragalysis-moorhen-host': {
             width: '100%',
             maxWidth: 'none',
             margin: 0,
@@ -293,86 +300,73 @@ const MoorhenMainView = memo(({ div_id, dispatchAppAction, onInitializationFailu
             opacity: sceneVisible ? 1 : 0,
             pointerEvents: sceneVisible ? 'auto' : 'none'
           },
-          '& .baby-gru > div > .row': { margin: 0 },
-          // Moorhen 0.22.7 puts both navigation FABs in this wrapper but positions
-          // them independently using page offsets. Lay them out within the panel;
-          // reverse wrapping keeps the atom label above the menu on narrow panels.
-          '& > div:has(> .MuiFab-root > img[alt="Moorhen"])': {
-            position: 'absolute',
-            top: 8,
-            left: 8,
-            right: 8,
-            display: 'flex',
-            flexWrap: 'wrap-reverse',
-            alignItems: 'center',
-            gap: 1,
-            pointerEvents: 'none',
-            '& > *': { pointerEvents: 'auto' },
-            '& > .MuiFab-root': {
-              position: 'relative',
-              top: 'auto',
-              left: 'auto',
-              right: 'auto',
-              flexShrink: 0,
-              maxWidth: '100%'
-            },
-            '& > .MuiFab-root:has(> img[alt="Moorhen"])': { marginRight: 'auto' },
-            '& > .MuiFab-root:not(:has(> img[alt="Moorhen"]))': { marginLeft: 'auto' },
-            '& .moorhen-hovered-atom-form': {
-              minWidth: 0,
-              maxWidth: '100%'
-            }
-          },
-          // Moorhen's figure has default margins and a literal trailing ";".
-          // Zero text metrics suppress that stray text and the canvas baseline
-          // gap, while the native canvas overlays keep their own drawing fonts.
-          '& #moorhen-canvas-background > figure': { margin: 0, fontSize: 0, lineHeight: 0 },
-          '& #moorhen-canvas-background > figure > canvas': { display: 'block' }
+          '& .fragalysis-moorhen-host > div': { height: '100%', width: '100%' },
+            '& .fragalysis-moorhen-host figure > canvas': { display: 'block' }
         }}
       >
-        {workerBridgeReady && (
-          <MoorhenContainer
-            glRef={glRef}
-            timeCapsuleRef={timeCapsuleRef}
-            commandCentre={commandCentre}
-            moleculesRef={moleculesRef}
-            mapsRef={mapsRef}
-            activeMapRef={activeMapRef}
-            lastHoveredAtomRef={lastHoveredAtomRef}
-            videoRecorderRef={videoRecorderRef}
-            urlPrefix={`${moorhenProofConfig.assetUrl}/baby-gru`}
-            monomerLibraryPath={monomerLibraryPath}
-            setMoorhenDimensions={getMoorhenDimensions}
-            disableFileUploads
-            viewOnly={false}
-            allowScripting={false}
-            backupStorageInstance={backupStorageRef.current}
-            store={MoorhenReduxStore}
-            extraNavBarMenus={extraNavBarMenus}
-          />
+        {workerBridgeReady && ccp4ModuleReady && (
+          <div className="fragalysis-moorhen-host" style={{ height: '100%' }}>
+            <MoorhenInstanceProvider menuSystem={menuSystem}>
+              <MainMoorhenContainer
+                onStartupFailure={reportInitializationFailure}
+                moorhenInstanceRef={instanceRef}
+                parentElementRef={containerRef}
+                glRef={glRef}
+                timeCapsuleRef={timeCapsuleRef}
+                commandCentre={commandCentre}
+                moleculesRef={moleculesRef}
+                mapsRef={mapsRef}
+                activeMapRef={activeMapRef}
+                lastHoveredAtomRef={lastHoveredAtomRef}
+                videoRecorderRef={videoRecorderRef}
+                urlPrefix={assetRoot}
+                monomerLibraryPath={monomerLibraryPath}
+                disableFileUploads
+                viewOnly={false}
+                allowScripting={false}
+                backupStorageInstance={backupStorageRef.current}
+              />
+            </MoorhenInstanceProvider>
+          </div>
         )}
         <Box
-          role="status"
-          data-moorhen-adapter-status={error ? 'error' : status === 'Moorhen ready' ? 'ready' : 'initializing'}
           sx={{
             position: 'absolute',
             left: 8,
             bottom: 8,
             zIndex: theme => theme.zIndex.tooltip,
             display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            px: 1,
-            py: 0.5,
-            color: '#fff',
-            bgcolor: error ? 'rgba(160, 28, 28, 0.92)' : 'rgba(20, 25, 32, 0.88)',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: 0.5,
+            maxWidth: 'calc(100% - 16px)',
             pointerEvents: 'none'
           }}
         >
-          {!error && (status !== 'Moorhen ready' || !sceneVisible) && <CircularProgress size={16} color="inherit" />}
-          <Typography variant="caption" sx={{ color: 'inherit' }}>
-            {error || (status === 'Moorhen ready' && !sceneVisible ? 'Preparing view...' : status)}
-          </Typography>
+          {cootRuntimeBits === 32 && !error && (
+            <Alert severity="warning" variant="filled" role="status" sx={{ maxWidth: 360, py: 0 }}>
+              32-bit Moorhen is in use. Coot has a 2 GiB memory limit. Large ligand selections may run out of memory.
+            </Alert>
+          )}
+          {(error || !adapterReady || !sceneVisible) && (
+            <Box
+              role="status"
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                px: 1,
+                py: 0.5,
+                color: '#fff',
+                bgcolor: error ? 'rgba(160, 28, 28, 0.92)' : 'rgba(20, 25, 32, 0.88)'
+              }}
+            >
+              {!error && <CircularProgress size={16} color="inherit" />}
+              <Typography variant="caption" sx={{ color: 'inherit' }}>
+                {error || (adapterReady ? 'Preparing view...' : 'Starting Moorhen runtimes...')}
+              </Typography>
+            </Box>
+          )}
         </Box>
       </Box>
     </Provider>
@@ -385,11 +379,6 @@ const MoorhenView = memo(({ div_id, onInitializationFailure, deferInitialPresent
   const dispatchAppAction = useDispatch();
   const viewParams = useSelector(state => state.nglReducers.viewParams);
   const sceneVisible = useInitialViewerPresentation(div_id, deferInitialPresentation);
-
-  if (!moorhenStorePrepared) {
-    resetMoorhenStore();
-    moorhenStorePrepared = true;
-  }
 
   return (
     <MoorhenMainView

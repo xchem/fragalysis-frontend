@@ -2,8 +2,15 @@
   "version": "2.0.0-dev.37",
   "commit": "fc81766d4376275ff703f6d8a840dc4990b173dc",
   "esbuild": "0.25.12",
-  "sha256": "32e042f26ebbc163ce96fb3cd52058a4fb9703a6b8035f4e90ec5bd6e1443916",
+  "modifications": [
+    "UUID entropy uses Web Crypto getRandomValues instead of Math.random"
+  ],
+  "sha256": "7782b8d99dfaeb7df170982626247d57e03062e2411b4f163229967cde167240",
   "inputs": [
+    {
+      "source": "fragalysis/scripts/contact-detector/contact-graph.js",
+      "sha256": "c8fa93417726a7588b0ec9a29fed128768b4bf212ac2b895b909c74705e81283"
+    },
     {
       "source": "three/src/math/Vector2.js",
       "sha256": "08e1f26980590f14b8b66aa696f2077ab942650f2eb06d5a6d5a7c93e760dc27"
@@ -366,10 +373,7 @@
     },
     {
       "source": "fragalysis/scripts/contact-detector/entry.js",
-      "sha256": "fb46c89b8f8793ea90fc4077eb7e13ae0fd12c80aece562fe625cd0e8a6c44e2"
+      "sha256": "d2d75407c691b380112836827d545ce1b7fc434cdc67c226c904087004e64565"
     }
-  ],
-  "modifications": [
-    "UUID entropy uses Web Crypto getRandomValues instead of Math.random"
   ]
 }

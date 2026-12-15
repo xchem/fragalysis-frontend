@@ -1,7 +1,14 @@
 import configureStore from 'redux-mock-store';
+import { applyMiddleware, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
-import { changeSnapshot } from './dispatchActions';
-import { api } from '../../../utils/api';
+import {
+  changeSnapshot,
+  createNewSnapshot,
+  createNewSnapshotWithoutStateModification,
+  getCleanStateForSnapshot
+} from './dispatchActions';
+import { bindCardCamera } from '../../preview/review/reviewCardCameras';
+import { api, METHOD } from '../../../utils/api';
 import ViewerAdapter from '../../../viewer/ViewerAdapter';
 import { VIEWS } from '../../../constants/constants';
 import { NGL_OBJECTS } from '../../../reducers/ngl/constants';
@@ -12,8 +19,18 @@ import { getPdb } from '../../nglView/renderingFile';
 import { setSnapshotLoadingInProgress } from '../../../reducers/api/actions';
 import { setDatasetsStateFromSnapshot } from '../../datasets/redux/actions';
 import { setCurrentSnapshot } from '../../projects/redux/actions';
-import { setSwitchingSnapshotWithinProject } from './actions';
+import {
+  setSwitchingSnapshotWithinProject,
+  setIsLoadingSnapshotDialog,
+  setSharedSnapshot,
+  setListOfSnapshots
+} from './actions';
 import { setEntireState } from '../../../reducers/actions';
+import { rootReducer } from '../../../reducers/rootReducer';
+import { normalizeReviewSettings, SET_REVIEW_SETTINGS } from '../../../constants/reviewSettings';
+import { createSnapshotStateForSaving } from './utilitySnapshotShapes';
+
+jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: {} }));
 
 jest.mock('../../../utils/api', () => ({ api: jest.fn(), METHOD: { GET: 'get', POST: 'post' } }));
 
@@ -54,6 +71,168 @@ const actionsOf = (store, creator) => store.getActions().filter(action => action
 const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 };
+
+describe('snapshot creation persistence', () => {
+  it('samples two card cameras at save time and ignores a retired viewer after restore', () => {
+    expect.hasAssertions();
+    const store = legacy_createStore(rootReducer, applyMiddleware(thunk));
+    const cardViews = { 7: { mode: '3D', enabledMapIds: ['2'] }, 8: { mode: '3D', enabledMapIds: ['9'] } };
+    store.dispatch({ type: SET_REVIEW_SETTINGS, settings: { cardViews } });
+    const card = (id, zoom) => {
+      const position = { origin: [id, 1, 4], quat4: [1, 0, 0, 0], zoom };
+      const viewer = {
+        getRenderedOrientation: () => position,
+        addOrientationChangeHandler: jest.fn(),
+        removeOrientationChangeHandler: jest.fn()
+      };
+      const detach = bindCardCamera(store, id, 0, undefined).attach(viewer);
+      return { position, detach, changed: viewer.addOrientationChangeHandler.mock.calls[0][0] };
+    };
+    const a = card(7, 1);
+    const b = card(8, 2);
+    try {
+      b.detach(); // An offscreen card keeps its camera.
+      a.changed();
+      a.position.zoom = 3; // Save before the queued gesture-completion callback.
+      const saved = store.dispatch(getCleanStateForSnapshot());
+      const expected = {
+        7: { ...cardViews[7], camera: a.position },
+        8: { ...cardViews[8], camera: b.position }
+      };
+      expect(saved.selectionReducers.review.cardViews).toStrictEqual(expected);
+      store.dispatch(setEntireState(saved));
+      expect(store.getState().selectionReducers.review.cardViews).toStrictEqual(expected);
+      a.position.zoom = 9;
+      a.detach();
+      expect(store.dispatch(getCleanStateForSnapshot()).selectionReducers.review.cardViews[7].camera.zoom).toBe(3);
+    } finally {
+      a.detach();
+      b.detach();
+    }
+  });
+
+  it('completes Share after both images and the card state have uploaded together', async () => {
+    expect.hasAssertions();
+    const uploads = [];
+    api.mockImplementation(input => {
+      if (input.url.includes('screenshots/') || input.url.includes('snapshot_state/')) {
+        const job = deferred();
+        uploads.push({ ...input, ...job });
+        return job.promise;
+      }
+      return Promise.resolve({ data: { id: 11, count: 1 } });
+    });
+    const store = legacy_createStore(rootReducer, applyMiddleware(thunk));
+    store.dispatch(setListOfSnapshots([]));
+    const state = store.dispatch(getCleanStateForSnapshot());
+    try {
+      let done = false;
+      const pending = store
+        .dispatch(
+          createNewSnapshotWithoutStateModification({
+            session_project: 7,
+            state,
+            imageFullScreen: 'full',
+            imageNgl: 'preview'
+          })
+        )
+        .then(() => {
+          done = true;
+        });
+      await flush();
+      expect(uploads.map(call => call.data.screenshot ?? call.data.state)).toStrictEqual(['full', 'preview', state]);
+      uploads[2].resolve({});
+      uploads[0].resolve({});
+      await flush();
+      expect(done).toBe(false);
+      uploads[1].resolve({});
+      await pending;
+      expect(done).toBe(true);
+    } finally {
+      uploads.forEach(job => job.resolve({}));
+      api.mockReset();
+    }
+  });
+
+  it('reports a state upload failure and clears loading without acknowledging a saved snapshot', async () => {
+    expect.hasAssertions();
+    const state = rootReducer(undefined, {});
+    state.snapshotReducers.disableRedirect = true;
+    api.mockImplementation(({ url, method }) => {
+      if (url.includes('snapshot_state')) return Promise.reject(new Error('state upload failed'));
+      return Promise.resolve({ data: method === METHOD.POST ? { id: 11 } : { count: 1 } });
+    });
+    const store = configureStore([thunk])(state);
+    try {
+      await expect(store.dispatch(createNewSnapshot({ session_project: 7, title: 'Review snapshot' }))).rejects.toThrow(
+        'state upload failed'
+      );
+      expect(store.getActions()).toContainEqual(setIsLoadingSnapshotDialog(false));
+      expect(store.getActions().filter(action => action.type === setSharedSnapshot({}).type)).toStrictEqual([]);
+    } finally {
+      api.mockReset();
+    }
+  });
+
+  it.each([false, true])(
+    'uploads cleaned Review state before acknowledging Save (overwrite=%s)',
+    async overwriteSnapshot => {
+      expect.hasAssertions();
+      const state = rootReducer(undefined, {
+        type: SET_REVIEW_SETTINGS,
+        settings: { owner: 'rhs', open: true, height: 452 }
+      });
+      state.projectReducers.currentSnapshot = { id: 10, children: [] };
+      state.snapshotReducers.disableRedirect = true;
+      state.selectionReducers.unifiedFilter = { rhs: { mainStatusFilters: ['GOOD', 'MEDIOCRE'], activeOnly: true } };
+      state.previewReducers.molecule.imageCache = { 5: '<svg />' };
+      const upload = deferred();
+      api.mockImplementation(({ url, method }) => {
+        if (url.includes('snapshot_state')) return upload.promise;
+        if (method === METHOD.POST || method === METHOD.PUT) return Promise.resolve({ data: { id: 11 } });
+        return Promise.resolve({ data: { count: 1 } });
+      });
+      const store = configureStore([thunk])(state);
+      try {
+        let done = false;
+        const pending = store
+          .dispatch(
+            createNewSnapshot({
+              session_project: 7,
+              title: 'Review snapshot',
+              description: 'test',
+              author: 7,
+              parent: 10,
+              overwriteSnapshot
+            })
+          )
+          .then(value => {
+            done = true;
+            return value;
+          });
+        await flush();
+        const request = api.mock.calls.map(([input]) => input).find(input => input.url.includes('snapshot_state'));
+        expect(new URL(request.url, window.location.origin).pathname).toBe(
+          `/api/snapshot_state/${overwriteSnapshot ? 10 : 11}/`
+        );
+        expect(request.method).toBe(METHOD.PUT);
+        expect(request.data.state.selectionReducers.review).toMatchObject({ owner: 'rhs', open: true, height: 452 });
+        expect(request.data.state.selectionReducers.unifiedFilter.rhs.mainStatusFilters).toStrictEqual([
+          'GOOD',
+          'MEDIOCRE'
+        ]);
+        expect(request.data.state.previewReducers.molecule.imageCache).toStrictEqual({});
+        expect(request.data.state.selectionReducers).not.toHaveProperty('reviewRevision');
+        expect(done).toBe(false);
+        upload.resolve({ data: {} });
+        expect(await pending).toBe(overwriteSnapshot ? 10 : 11);
+      } finally {
+        upload.resolve({ data: {} });
+        api.mockReset();
+      }
+    }
+  );
+});
 
 describe('in-place snapshot switching', () => {
   let frames;
@@ -241,12 +420,86 @@ describe('in-place snapshot switching', () => {
     await expect(next).rejects.toThrow('Fetch failed');
   });
 
-  it('retains legacy snapshot-state fallback and the initial/job full-state hydration path', async () => {
+  it('switches between distinct Review configurations and an inline legacy snapshot in the same live store', async () => {
+    expect.hasAssertions();
+    const store = legacy_createStore(rootReducer, applyMiddleware(thunk));
+    const metric = '["dataset","7","Energy","float",null]';
+    const other = '["dataset","8","Energy","float",null]';
+    const a = normalizeReviewSettings({
+      owner: 'rhs',
+      open: true,
+      height: 470,
+      cardSizePercent: 65,
+      orderingBySide: { rhs: { sortOption: `SCORE:${metric}`, ascending: false } },
+      scoreDisplay: { headerMetric: metric, overrides: { 7: other } },
+      diagramMembers: { 7: '9' },
+      cardViews: {
+        7: { mode: '3D', enabledMapIds: ['9'], camera: { origin: [1, 2, 3], quat4: [0, 0, 0, 1], zoom: 2 } },
+        8: { mode: '2D', camera: { origin: [3, 5, 6], quat4: [0, 0, 1, 0], zoom: 1 } }
+      },
+      ligandGroups: {
+        groups: [
+          { id: '7', members: ['9'] },
+          { id: '8', members: ['9'] }
+        ],
+        members: [{ id: '9', code: 'shared', owned: ['2'], held: [] }]
+      }
+    });
+    const b = normalizeReviewSettings({
+      owner: 'rhs',
+      open: true,
+      height: 580,
+      cardSizePercent: 90,
+      orderingBySide: { rhs: { sortOption: 'MOLECULAR_WEIGHT', ascending: true } },
+      scoreDisplay: { headerMetric: other, overrides: { 91: metric } },
+      diagramMembers: { 91: 91 },
+      cardViews: { 7: { mode: 'Interactions' }, 91: { mode: '3D', enabledMapIds: ['17'] } }
+    });
+    const saves = [a, b].map(review =>
+      createSnapshotStateForSaving({
+        ...store.getState(),
+        selectionReducers: { ...store.getState().selectionReducers, review }
+      })
+    );
+    const legacy = destinationState();
+    legacy.selectionReducers.review = { diagramMembers: { 8: '22' } };
+    api.mockImplementation(({ url }) => {
+      const id = Number(url.match(/\/(\d+)\/?$/)[1]);
+      if (!url.includes('/snapshot_state/')) return Promise.resolve(responseFor(id, legacy));
+      return id === 3
+        ? Promise.reject({ response: { status: 404 } })
+        : Promise.resolve({ data: { state: saves[id - 1] } });
+    });
+    for (const [id, expected] of [
+      [1, a],
+      [2, b],
+      [3, normalizeReviewSettings(legacy.selectionReducers.review)],
+      [1, a]
+    ]) {
+      await store.dispatch(changeSnapshot(7, id, null));
+      await frame();
+      expect(store.getState().selectionReducers.review).toStrictEqual(expected);
+      expect(store.getState().projectReducers.currentSnapshot.id).toBe(id);
+    }
+  });
+
+  it('propagates a state-service failure without applying stale inline settings', async () => {
+    expect.hasAssertions();
+    const failure = { response: { status: 500 } };
+    api.mockResolvedValueOnce(responseFor(2)).mockRejectedValueOnce(failure);
+    const store = mockStore(baseState());
+    await expect(store.dispatch(changeSnapshot(7, 2, viewer))).rejects.toBe(failure);
+    expect(actionsOf(store, reloadSelectionReducer)).toHaveLength(0);
+    expect(store.getActions()).toContainEqual(setSnapshotLoadingInProgress(false));
+  });
+
+  it('hydrates a direct snapshot link from legacy inline state without switching the live viewer', async () => {
     expect.hasAssertions();
     api.mockResolvedValueOnce(responseFor(2)).mockResolvedValueOnce({ data: { state: null } });
     const store = mockStore(baseState());
-    await store.dispatch(changeSnapshot(7, 2, viewer, true, true));
+    await store.dispatch(changeSnapshot(7, 2, viewer, { initialLoad: true }));
     expect(viewer.animateOrientation).not.toHaveBeenCalled();
+    expect(viewer.setOrientation).not.toHaveBeenCalled();
     expect(actionsOf(store, setEntireState)).toHaveLength(1);
     expect(actionsOf(store, reloadSelectionReducer)).toHaveLength(0);
     expect(actionsOf(store, setEntireState)[0].newState.nglReducers.snapshotOrientationApplied).toBe(false);

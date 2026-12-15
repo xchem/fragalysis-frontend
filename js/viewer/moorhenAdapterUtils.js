@@ -161,8 +161,21 @@ const normalizeQuaternion = quaternion => {
   return length > 0 && Number.isFinite(length) ? quaternion.map(value => value / length) : [0, 0, 0, 1];
 };
 
-// Geometry is collected per molecule so a larger ligand does not outweigh a smaller one.
-export const getMoorhenLigandFocus = (atomGroups, currentQuaternion, aspectRatio = 1) => {
+// Same display-space pivot as MoorhenMolecule.transformedCachedAtomsAsMovedAtoms.
+// Applying it to the supplied conformer retains explicitly positioned isotope/hydrogen atoms.
+export const transformReviewLigandAtom = (atom, transform, origin) => {
+  if (!transform) return atom;
+  const pivot = transform.centre.map((value, axis) => value - origin[axis]);
+  const point = [atom.x - pivot[0], atom.y - pivot[1], atom.z - pivot[2], 0];
+  const q = transform.quat || [0, 0, 0, 1];
+  const rotated = multiplyQuaternions(multiplyQuaternions(q, point), [-q[0], -q[1], -q[2], q[3]]);
+  const [x, y, z] = pivot.map((value, axis) => value + rotated[axis] + transform.origin[axis]);
+  return { x, y, z, mass: atom.mass };
+};
+
+// Navigator focus equally weights ligand centers. Review supplies its physical center.
+// Both align the widest separation between ligand centers and fit the full group.
+export const getMoorhenLigandFocus = (atomGroups, currentQuaternion, aspectRatio = 1, reviewCenter) => {
   const groups = atomGroups
     .map(atoms => atoms.filter(atom => [atom.x, atom.y, atom.z].every(Number.isFinite)))
     .filter(atoms => atoms.length);
@@ -171,7 +184,8 @@ export const getMoorhenLigandFocus = (atomGroups, currentQuaternion, aspectRatio
   const centers = groups.map(atoms =>
     ['x', 'y', 'z'].map(axis => atoms.reduce((sum, atom) => sum + atom[axis], 0) / atoms.length)
   );
-  const center = [0, 1, 2].map(axis => centers.reduce((sum, point) => sum + point[axis], 0) / centers.length);
+  const center =
+    reviewCenter || [0, 1, 2].map(axis => centers.reduce((sum, point) => sum + point[axis], 0) / centers.length);
   let widest = [0, 0, 0];
   for (let first = 0; first < centers.length; first++) {
     for (let second = first + 1; second < centers.length; second++) {
@@ -192,15 +206,21 @@ export const getMoorhenLigandFocus = (atomGroups, currentQuaternion, aspectRatio
   }
 
   const radius = groups.reduce(
-    (maximum, atoms) => atoms.reduce(
-      (value, atom) => Math.max(value, Math.hypot(atom.x - center[0], atom.y - center[1], atom.z - center[2])),
-      maximum
-    ),
+    (maximum, atoms) =>
+      atoms.reduce(
+        (value, atom) => Math.max(value, Math.hypot(atom.x - center[0], atom.y - center[1], atom.z - center[2])),
+        maximum
+      ),
     0
   );
   // Moorhen fits a full molecule using diameter / 40. Include a margin and narrow canvases.
   const aspect = Number.isFinite(aspectRatio) && aspectRatio > 0 ? Math.min(1, aspectRatio) : 1;
-  return { origin: center.map(value => -value), quat4, zoom: Math.max(0.05, (2 * radius * 1.1) / (40 * aspect)) };
+  return {
+    origin: center.map(value => -value),
+    quat4,
+    radius,
+    zoom: Math.max(0.05, (2 * radius * 1.1) / (40 * aspect))
+  };
 };
 
 const quaternionFromRotationMatrix = elements => {
