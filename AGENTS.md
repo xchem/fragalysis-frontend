@@ -257,8 +257,10 @@ transfers.
 - Single-observation priority-tag behaviour is explicitly disabled (`isSingleObs = false`) on request. Preserve it
   unless product requirements change.
 - Use backend poses for RHS designs. Tags and dataset membership do not create poses for unposed observations.
-  Keep orphan backend poses loadable and retain per-observation rows for existing grouped poses. The RHS Observations
-  dialog omits Set main observation, Manage poses and Change XCA tags.
+  Keep orphan backend poses loadable. Designs shows one row per backend pose and opens all its observations.
+  Design Review keeps one card per observation, including members of grouped poses. Signed-in users can
+  set the main design observation and manage poses through the RHS Observations dialog. Apply edits to persisted RHS
+  parent poses and keep Change XCA tags hidden.
 - Computed-inspiration filtering prefers explicit `additional_info.computed_set(s)` but accepts legacy synthetic tag IDs
   of the form `rhs-<number>`. It prefers the main observation's inspirations over pose-level fallback data.
 - LHS activity columns are currently not dispatched because assay columns and RHS score columns are mixed. The
