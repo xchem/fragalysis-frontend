@@ -905,18 +905,6 @@ export const selectAllVisibleObservations = (visibleObservations, setNextXMolecu
   }
 };
 
-export const getAllCompatiblePoses = (compoundId, canonSite, poseToSkip = 0) => (dispatch, getState) => {
-  let result = [];
-  const state = getState();
-
-  const poses = state.apiReducers.lhs_compounds_list;
-  result = poses?.filter(
-    pose => pose.compound === compoundId && pose.canon_site === canonSite && pose.id !== poseToSkip
-  );
-
-  return result;
-};
-
 export const prepareEmptyPoseDTO = () => {
   return {
     // id: null,
@@ -941,83 +929,57 @@ export const copyPoseToPoseDTO = pose => {
   };
 };
 
-export const removeObservationsFromPose = (pose, observationIds) => (dispatch, getState) => {
-  const newPose = { ...pose };
-  const newObsList = newPose.site_observations.filter(obs => !observationIds.includes(obs));
-  let associatedObs = newPose.associatedObs?.filter(obs => !observationIds.includes(obs.id));
-  if (associatedObs) {
-    newPose.associatedObs = [...associatedObs];
-  }
-  if (newObsList) {
-    newPose.site_observations = newObsList;
-  }
-  // const poseDTO = copyPoseToPoseDTO(newPose);
-  // await dispatch(updatePose(poseDTO));
-  if (newPose.site_observations.length > 0) {
-    dispatch(updateLHSCompound(newPose));
-  } else {
-    dispatch(removeLHSCompound(newPose));
-  }
-
-  return newPose;
+export const removeObservationsFromPose = (
+  pose, observationIds, updateCompound = updateLHSCompound, removeCompound = removeLHSCompound
+) => dispatch => {
+  const remaining = {
+    ...pose,
+    site_observations: pose.site_observations.filter(id => !observationIds.includes(id)),
+    associatedObs: pose.associatedObs?.filter(obs => !observationIds.includes(obs.id))
+  };
+  dispatch(remaining.site_observations.length ? updateCompound(remaining) : removeCompound(remaining));
+  return remaining;
 };
 
-export const addObservationsToPose = (pose, observationIds) => async (dispatch, getState) => {
-  const state = getState();
-  const allObservations = state.apiReducers.all_mol_lists;
-  const observationsToAdd = allObservations.filter(obs => observationIds.includes(obs.id));
-  const newPose = { ...pose };
-  const newObsList = [...newPose.site_observations, ...observationIds];
-  newPose.site_observations = newObsList;
-  if (observationsToAdd?.length > 0) {
-    newPose.associatedObs = [...newPose.associatedObs, ...observationsToAdd];
-    newPose.associatedObs.forEach(obs => {
-      obs.pose = newPose.id;
-    });
-    newPose.associatedObs = newPose.associatedObs.sort((a, b) => {
-      if (a.code < b.code) {
-        return -1;
-      }
-      if (a.code > b.code) {
-        return 1;
-      }
-      return 0;
-    });
-  }
+export const addObservationsToPose = (pose, observationsToAdd, updateCompound = updateLHSCompound) => async dispatch => {
+  const newPose = {
+    ...pose,
+    site_observations: [...pose.site_observations, ...observationsToAdd.map(obs => obs.id)],
+    associatedObs: [...(pose.associatedObs || []), ...observationsToAdd.map(obs => ({ ...obs, pose: pose.id }))]
+  };
+  newPose.associatedObs.sort((a, b) => {
+    if (a.code < b.code) {
+      return -1;
+    }
+    if (a.code > b.code) {
+      return 1;
+    }
+    return 0;
+  });
   const poseDTO = copyPoseToPoseDTO(newPose);
   await dispatch(updatePose(poseDTO));
-  dispatch(updateLHSCompound(newPose));
-
+  dispatch(updateCompound(newPose));
+  dispatch(updateObservationsInPose(newPose, observationsToAdd.map(obs => obs.id)));
   return newPose;
 };
 
-export const updateObservationsInPose = (pose, observationIds) => async (dispatch, getState) => {
+const updateObservationsInPose = (pose, observationIds) => (dispatch, getState) => {
   const state = getState();
   const allObservations = state.apiReducers.all_mol_lists;
   const observationsToUpdate = allObservations.filter(obs => observationIds.includes(obs.id));
   observationsToUpdate?.forEach(obs => {
-    obs.pose = pose.id;
-    dispatch(updateMoleculeInMolLists(obs));
-  });
-  pose?.associatedObs?.forEach(obs => {
-    obs.pose = pose.id;
+    dispatch(updateMoleculeInMolLists({ ...obs, pose: pose.id }));
   });
 };
 
-export const createNewPose = (canonSiteId, observationIds) => async (dispatch, getState) => {
+export const createNewPose = (canonSiteId, observationsToUse, updateCompound = updateLHSCompound) => async dispatch => {
   let result = null;
-
-  const state = getState();
-  const allPoses = state.apiReducers.lhs_compounds_list;
-  const allObservations = state.apiReducers.all_mol_lists;
-
+  const observationIds = observationsToUse.map(obs => obs.id);
   const newPose = prepareEmptyPoseDTO();
-
-  const observationsToUse = allObservations.filter(obs => observationIds.includes(obs.id));
   if (observationsToUse && observationsToUse.length > 0) {
     const firstObs = observationsToUse[0];
 
-    newPose.display_name = firstObs.code;
+    newPose.display_name = firstObs.code || firstObs.virtual_name;
     newPose.canon_site = canonSiteId;
     newPose.compound = firstObs.cmpd;
     newPose.main_site_observation = firstObs.id;
@@ -1029,7 +991,7 @@ export const createNewPose = (canonSiteId, observationIds) => async (dispatch, g
     createdPose.code = `${createdPose.display_name}`;
     createdPose.canonSiteConf = firstObs.canon_site_conf;
     createdPose.canonSite = createdPose.canon_site;
-    createdPose.associatedObs = observationsToUse.sort((a, b) => {
+    createdPose.associatedObs = observationsToUse.map(obs => ({ ...obs, pose: createdPose.id })).sort((a, b) => {
       if (a.code < b.code) {
         return -1;
       }
@@ -1039,8 +1001,8 @@ export const createNewPose = (canonSiteId, observationIds) => async (dispatch, g
       return 0;
     });
 
-    dispatch(updateLHSCompound(createdPose));
-    await dispatch(updateObservationsInPose(createdPose, observationIds));
+    dispatch(updateCompound(createdPose));
+    dispatch(updateObservationsInPose(createdPose, observationIds));
 
     result = createdPose;
   }

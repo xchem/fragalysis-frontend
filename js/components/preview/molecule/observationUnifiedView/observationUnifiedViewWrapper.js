@@ -60,7 +60,6 @@ const useStyles = makeStyles(theme => ({
 const DETAIL_WIDTH_BUFFER = 6;
 const DETAIL_TEXT_ACTION_BUFFER = 28;
 const TABLE_WIDTH_RESERVE = 10;
-const BASE_ROW_HEIGHT = 54;
 const DISABLED_HEADER_TOOLTIP_COLUMNS = new Set(['detail', 'molecule']);
 
 const getHeaderTooltipPath = name =>
@@ -228,13 +227,7 @@ const ObservationUnifiedViewWrapper = memo(
         });
       }, []);
 
-      // Only visible rows participate, so stale cached heights do not need effect-driven pruning.
-      const displayImageSize = useMemo(() => {
-        const maxDetailHeight = (filteredItems || []).reduce(
-          (maxHeight, item) => Math.max(maxHeight, detailHeightsByRowId[item.id] || 0),
-          0
-        );
-        const displayHeight = maxDetailHeight > BASE_ROW_HEIGHT ? maxDetailHeight : imgHeight;
+      const displayImageWidth = useMemo(() => {
         const nonMoleculeColumnsWidth = (columns || []).reduce((width, column) => {
           if (!column.visible || column.name === 'molecule') {
             return width;
@@ -247,21 +240,18 @@ const ObservationUnifiedViewWrapper = memo(
           : imgWidth;
         const displayWidth = Math.max(1, Math.min(imgWidth, availableImageWidth));
 
-        return {
-          height: displayHeight,
-          width: Math.round(displayWidth * 100) / 100
-        };
-      }, [availableWidth, columns, detailHeightsByRowId, filteredItems, getColumnWidth, imgHeight, imgWidth]);
+        return Math.round(displayWidth * 100) / 100;
+      }, [availableWidth, columns, getColumnWidth, imgWidth]);
 
       const getRenderedColumnWidth = useCallback(
         name => {
           if (name === 'molecule') {
-            return Math.ceil(displayImageSize.width);
+            return Math.ceil(displayImageWidth);
           }
 
           return getColumnWidth(name);
         },
-        [displayImageSize.width, getColumnWidth]
+        [displayImageWidth, getColumnWidth]
       );
 
       return (
@@ -328,8 +318,8 @@ const ObservationUnifiedViewWrapper = memo(
                   waitForVisualCompletion={waitsForMoleculeImage}
                   columns={columns}
                   getColumnWidth={getRenderedColumnWidth}
-                  displayImageHeight={displayImageSize.height}
-                  displayImageWidth={displayImageSize.width}
+                  displayImageHeight={detailHeightsByRowId[data.id] || imgHeight}
+                  displayImageWidth={displayImageWidth}
                   onDetailHeightChange={handleDetailHeightChange}
                   viewConfig={viewConfig}
                   detailControlProps={detailControlProps}

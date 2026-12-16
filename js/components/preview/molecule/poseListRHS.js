@@ -57,6 +57,7 @@ import { setSortDialogOpen, setSearchStringOfHitNavigator } from './redux/action
 import { getMoleculeForId } from '../tags/redux/dispatchActions';
 import { updateRHSCompound } from '../../../reducers/api/actions';
 import { PoseList } from './poseList';
+import { designObservationPoseOperations } from './observationDialogPoseOperations';
 import { ObservationInspirationDialog } from './observationInspirationDialog';
 import { TooltipPathProvider } from '../../tooltip/TooltipPathContext';
 import { MOL_REPRESENTATION } from '../../nglView/constants';
@@ -176,6 +177,7 @@ export const PoseListRHS = memo(({ expandHandler }) => {
   // RHS-specific dataset state
   const rhsObservationData = useSelector(selectRhsObservationData);
   const currentMoleculeList = rhsObservationData.datasetObservations;
+  // Search and tag editing address individual observations. The rendered rows come from observationResult.
   const rhsPosesByObservation = rhsObservationData.poses;
   const observationResult = useRhsObservationResult();
   const sortingConfig = observationResult.ordering;
@@ -459,6 +461,7 @@ export const PoseListRHS = memo(({ expandHandler }) => {
         searchSettings={searchSettings}
         viewConfig={viewConfig}
         detailControlProps={detailControlProps}
+        poseOperations={designObservationPoseOperations}
         poseTransferConfig={poseTransferConfig}
         poseNavigationConfig={poseNavigationConfig}
         ligandRepresentations={RHS_LIGAND_REPRESENTATIONS}

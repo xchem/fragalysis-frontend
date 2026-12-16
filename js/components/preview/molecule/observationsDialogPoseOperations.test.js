@@ -7,13 +7,13 @@ import { thunk } from 'redux-thunk';
 import { rootReducer } from '../../../reducers/rootReducer';
 import { ThemeProvider } from '../../../ui/styles';
 import { getTheme } from '../../../theme';
+import { DJANGO_CONTEXT } from '../../../utils/djangoContext';
 import { api } from '../../../utils/api';
 import { LoadingContext } from '../../loading';
 import { NglContext } from '../../nglView/nglProvider';
 import { ToastContext } from '../../toast';
 import { PoseListLHS } from './poseListLHS';
 import { PoseListRHS } from './poseListRHS';
-import { splitRhsPosesByObservation } from './utils/rhsObservations';
 
 jest.mock('../../../utils/api', () => ({ ...jest.requireActual('../../../utils/api'), api: jest.fn() }));
 jest.mock('../../../utils/djangoContext', () => ({ DJANGO_CONTEXT: { pk: 9 } }));
@@ -32,7 +32,10 @@ const makePose = (id, name, observations) => ({
   associatedObs: observations
 });
 
-function openDialog(owner, { selected = 2, single = false, poseLinks = {}, grouped = true, editor = false } = {}) {
+function openDialog(
+  owner,
+  { selected = 2, selectedIds = [selected], single = false, poseLinks = {}, grouped = true, editor = false } = {}
+) {
   const initial = rootReducer(undefined, { type: '@@init' });
   const observationPoses = { 1: 10, 2: 10, 3: 20, ...poseLinks };
   const observations = [1, 2, 3].map(id => ({
@@ -51,12 +54,14 @@ function openDialog(owner, { selected = 2, single = false, poseLinks = {}, group
     'design parent',
     (grouped ? observations.slice(0, 2) : [observations[1]]).map(obs => ({
       ...obs,
+      code: null,
+      virtual_name: `design-${obs.id}`,
       pose: grouped ? obs.pose : 70,
       tags_set: [...obs.tags_set]
     }))
   );
-  const row =
-    owner === 'lhs' ? source : splitRhsPosesByObservation([parent]).find(p => p.main_site_observation === selected);
+  const designDestination = makePose(20, 'design destination', [{ ...observations[2] }]);
+  const row = owner === 'lhs' ? source : parent;
   const tags = ['old XCA', 'new XCA', 'editable tag'].map((name, i) => ({
     id: 81 + i,
     tag: name,
@@ -76,7 +81,11 @@ function openDialog(owner, { selected = 2, single = false, poseLinks = {}, group
         ...initial.apiReducers,
         all_mol_lists: observations,
         lhs_compounds_list: [source, destination],
-        rhs_compounds_list: [parent],
+        rhs_compounds_list: [
+          parent,
+          designDestination,
+          { ...makePose(21, 'other site', [{ ...observations[2], id: 4, pose: 21 }]), canon_site: 99 }
+        ],
         noTagsReceived: true,
         target_on: 42,
         moleculeTags: tags,
@@ -92,7 +101,7 @@ function openDialog(owner, { selected = 2, single = false, poseLinks = {}, group
         observationsDialogSide: owner,
         poseIdForObservationsDialog: row.id,
         observationsForLHSCmp: row.associatedObs,
-        moleculesToEdit: [selected],
+        moleculesToEdit: selectedIds,
         molForTagEdit: editor ? [selected] : [],
         tagEditorOpenedObs: editor
       }
@@ -117,7 +126,8 @@ function openDialog(owner, { selected = 2, single = false, poseLinks = {}, group
     </Provider>
   );
   const pose = id => store.getState().apiReducers.lhs_compounds_list.find(p => p.id === id);
-  return { store, pose, parent, toast, row };
+  const designPose = id => store.getState().apiReducers.rhs_compounds_list.find(p => p.id === id);
+  return { store, pose, designPose, parent, toast, row };
 }
 
 const writes = () =>
@@ -151,6 +161,7 @@ describe('navigator pose operations', () => {
   afterEach(() => {
     cleanup();
     api.mockReset();
+    DJANGO_CONTEXT.pk = 9;
   });
   /* eslint-enable jest/no-hooks */
 
@@ -274,17 +285,125 @@ describe('navigator pose operations', () => {
     });
   });
 
-  it('keeps selection and display controls and omits the management footer for a signed-in design', () => {
-    expect.hasAssertions();
-    const { store, row } = openDialog('rhs', { grouped: false });
-    expect(store.getState().selectionReducers.poseIdForObservationsDialog).toBe(row.id);
-    expect(screen.getByRole('button', { name: /^unselect all$/i })).toBeInTheDocument();
-    expect(document.getElementById('observations-all-ligands')).toBeInTheDocument();
-    expect(screen.queryByText('Set main observation')).toBeNull();
-    expect(screen.queryByText('Manage poses')).toBeNull();
-    expect(screen.queryByText('Change XCA tags')).toBeNull();
-    expect(screen.queryByText('new pose from selection')).toBeNull();
-    expect(writes()).toStrictEqual([]);
+  describe('design Observations dialog', () => {
+    it('sets main on the selected member of a grouped pose and keeps XCA editing hidden', async () => {
+      expect.hasAssertions();
+      const { designPose, pose, toast, row } = openDialog('rhs');
+      expect(row.id).toBe(10);
+      expect(row.associatedObs.map(obs => obs.id)).toStrictEqual([1, 2]);
+      expect(screen.queryByText('Change XCA tags')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Manage poses' })).toBeEnabled();
+      expect(screen.getAllByText(/^move selection to /)).toHaveLength(1);
+      expect(screen.getByText('move selection to design destination')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Set main observation' }));
+      await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
+      expect(writes()).toStrictEqual([
+        {
+          method: 'PATCH',
+          url: expect.stringMatching(/\/api\/poses\/10\/$/),
+          data: dto(10, 'design parent', 2, [1, 2])
+        }
+      ]);
+      expect(designPose(10).main_site_observation).toBe(2);
+      expect(pose(10).main_site_observation).toBe(1);
+    });
+
+    it.each([true, false])('moves the observation to its compatible design destination (grouped=%p)', async grouped => {
+      expect.hasAssertions();
+      const { designPose, store, pose, toast } = openDialog('rhs', { grouped, selectedIds: [2, 3] });
+      fireEvent.click(screen.getByText('move selection to design destination'));
+      await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
+      expect(writes()).toStrictEqual([
+        {
+          method: 'PATCH',
+          url: expect.stringMatching(/\/api\/poses\/20\/$/),
+          data: dto(20, 'design destination', 3, [3, 2])
+        }
+      ]);
+      expect(designPose(20).associatedObs.find(obs => obs.id === 2)).toMatchObject({ pose: 20 });
+      expect(store.getState().apiReducers.all_mol_lists[1].pose).toBe(20);
+      expect(store.getState().selectionReducers.isObservationDialogOpen).toBe(grouped);
+      if (grouped) expect(designPose(10).site_observations).toStrictEqual([1]);
+      else expect(designPose(70)).toBeUndefined();
+      expect(pose(20).site_observations).toStrictEqual([3]);
+    });
+
+    it('creates a design pose with the virtual name and returned backend ID', async () => {
+      expect.hasAssertions();
+      const { designPose, pose, store, toast } = openDialog('rhs');
+      fireEvent.click(screen.getByText('new pose from selection'));
+      await waitFor(() => expect(toast.toastInfo).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 5000 }));
+      expect(writes()).toStrictEqual([
+        {
+          method: 'POST',
+          url: expect.stringMatching(/\/api\/poses\/$/),
+          data: {
+            display_name: 'design-2',
+            canon_site: 5,
+            compound: 6,
+            main_site_observation: 2,
+            site_observations: [2],
+            main_site_observation_cmpd_code: 'cmp-2'
+          }
+        }
+      ]);
+      expect(designPose(10).site_observations).toStrictEqual([1]);
+      expect(designPose(30).associatedObs[0]).toMatchObject({ id: 2, pose: 30 });
+      expect(pose(30)).toBeUndefined();
+      expect(store.getState().selectionReducers.isObservationDialogOpen).toBe(true);
+    });
+
+    it.each(['Set main observation', 'new pose from selection', 'move selection to design destination'])(
+      'retains both design poses and the open dialog when Django rejects %s',
+      async label => {
+        expect.hasAssertions();
+        const { store, designPose, toast } = openDialog('rhs');
+        api.mockRejectedValueOnce({ response: { data: { site_observations: ['Rejected'] } } });
+        fireEvent.click(screen.getByText(label));
+        await waitFor(() =>
+          expect(toast.toastError).toHaveBeenCalledWith('All observations of the pose:\nRejected\n', {
+            autoHideDuration: 600000
+          })
+        );
+        expect(designPose(10)).toMatchObject({ site_observations: [1, 2], main_site_observation: 1 });
+        expect(designPose(20).site_observations).toStrictEqual([3]);
+        expect(store.getState().apiReducers.all_mol_lists[1].pose).toBe(10);
+        expect(store.getState().selectionReducers.isObservationDialogOpen).toBe(true);
+      }
+    );
+
+    it('disables editing when a design has an unresolved pose', () => {
+      expect.hasAssertions();
+      openDialog('rhs', { poseLinks: { 2: 999 } });
+      expect(screen.getByRole('button', { name: 'Set main observation' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Manage poses' })).toBeDisabled();
+      expect(writes()).toStrictEqual([]);
+    });
+
+    it('requires a selection and protects a grouped main and a singleton from invalid moves', () => {
+      expect.hasAssertions();
+      openDialog('rhs', { selectedIds: [] });
+      expect(screen.getByRole('button', { name: 'Set main observation' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Manage poses' })).toBeDisabled();
+      cleanup();
+      const grouped = openDialog('rhs', { selected: 1 });
+      fireEvent.click(screen.getByText('move selection to design destination'));
+      expect(grouped.toast.toastWarning).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 600000 });
+      cleanup();
+      const singleton = openDialog('rhs', { grouped: false });
+      fireEvent.click(screen.getByText('new pose from selection'));
+      expect(singleton.toast.toastWarning).toHaveBeenCalledWith(expect.any(String), { autoHideDuration: 600000 });
+      expect(writes()).toStrictEqual([]);
+    });
+
+    it('keeps the footer hidden when signed out', () => {
+      expect.hasAssertions();
+      DJANGO_CONTEXT.pk = null;
+      openDialog('rhs', { grouped: false });
+      expect(screen.queryByText('Set main observation')).toBeNull();
+      expect(screen.queryByText('Manage poses')).toBeNull();
+      expect(document.getElementById('observations-all-ligands')).toBeInTheDocument();
+    });
   });
 
   describe.each(['lhs', 'rhs'])('%s Observations dialog', owner => {
@@ -293,7 +412,7 @@ describe('navigator pose operations', () => {
       const { store, pose } = openDialog(owner, { editor: true });
       fireEvent.click(screen.getByText('editable tag'));
       await waitFor(() => expect(writes()).toHaveLength(1));
-      const rhsParent = store.getState().apiReducers.rhs_compounds_list[0];
+      const rhsParent = store.getState().apiReducers.rhs_compounds_list.find(p => p.id === 10);
       const edited = owner === 'lhs' ? pose(10) : rhsParent;
       expect(edited.associatedObs.map(obs => obs.tags_set)).toStrictEqual([[81], [81, 83]]);
       const otherParent = owner === 'lhs' ? rhsParent : pose(10);

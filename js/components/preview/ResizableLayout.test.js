@@ -98,6 +98,29 @@ const setup = () => {
   };
 };
 
+describe('side panel widths', () => {
+  it('opens Hits at the compact width and lets the user resize it independently of Designs', () => {
+    expect.hasAssertions();
+    const view = setup();
+    try {
+      const lhs = screen.getByTestId('lhs-navigator').parentElement.parentElement;
+      const rhs = screen.getByTestId('rhs-navigator').parentElement.parentElement;
+      const canvas = screen.getByTestId('retained-viewer');
+      expect(lhs.style.width).toBe('468px');
+      expect(rhs.style.width).toBe('400px');
+
+      fireEvent.mouseDown(lhs.nextElementSibling, { button: 0 });
+      fireEvent.mouseMove(window, { clientX: 550 });
+      fireEvent.mouseUp(window);
+      expect(lhs.style.width).toBe('540px');
+      expect(rhs.style.width).toBe('400px');
+      expect(screen.getByTestId('retained-viewer')).toBe(canvas);
+    } finally {
+      view.cleanup();
+    }
+  });
+});
+
 describe('side panel heights after closing a maximized Review panel', () => {
   it('fills the recovered space on both sides across repeated minimum-height and full-height cycles', () => {
     expect.hasAssertions();

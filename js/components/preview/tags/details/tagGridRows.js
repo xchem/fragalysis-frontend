@@ -1,5 +1,4 @@
 import React, { memo } from 'react';
-import { useSelector } from 'react-redux';
 import TagView from '../tagView';
 import { useTagRowSelection } from './tagRowSelection';
 
@@ -8,13 +7,11 @@ import { useTagRowSelection } from './tagRowSelection';
  */
 const TagGridRows = memo(({ tag, selection }) => {
   const { selected, handleTagClick } = useTagRowSelection(tag.id, selection);
-  const tagList = useSelector(state => state.apiReducers.tagList);
 
   return (
     <>
       {/* TagView Chip */}
       <TagView
-        tags={tagList}
         key={`tag-item-editor${tag.id}`}
         tag={tag}
         selected={selected}

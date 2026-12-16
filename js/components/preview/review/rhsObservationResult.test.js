@@ -88,6 +88,34 @@ const combinations = Array.from({ length: 16 }, (_, mask) => [
 ]);
 
 describe('complete RHS observation projection', () => {
+  it('shows one complete navigator pose and separate review members, including after filtering', () => {
+    expect.hasAssertions();
+    const [v1a, v1b, single] = ['v1a', 'v1b', 'v2a'].map((virtual_name, index) => ({
+      ...observations[index], cmpd: 7, virtual_name
+    }));
+    const group = {
+      ...designPose(v1b), id: 325, site_observations: [v1a.id, v1b.id], associatedObs: [v1b]
+    };
+    const members = [v1a, v1b, single];
+    const poseData = buildRhsObservationData({ observations: members, poses: [group, designPose(single)] });
+    const run = options => project({
+      data: poseData, observations: members,
+      compare: createPoseListComparator({ sortOption: 'OBSERVATION_COUNT', ascending: true }, [], []),
+      ...options
+    });
+    const result = run();
+    expect(result.poses.map(pose => pose.id)).toStrictEqual([designPose(single).id, group.id]);
+    expect(result.poses[1].main_site_observation).toBe(v1b.id);
+    expect(result.poses[1].associatedObs).toStrictEqual([v1b, v1a]);
+    expect(result.reviewPoses.map(pose => pose.main_site_observation).sort()).toStrictEqual([1, 2, 3]);
+
+    for (const options of [{ search: 'v1a' }, { activeIds: ['1'], columnOptions: { activeOnly: true } }]) {
+      const filtered = run(options);
+      expect(filtered.poses).toStrictEqual([result.poses[1]]);
+      expect(filtered.reviewPoses.map(pose => pose.main_site_observation)).toStrictEqual([v1a.id]);
+    }
+  });
+
   it.each(combinations)(
     'applies main-status OR combination %s to both full results without using peer reviews or load defaults',
     (_mask, active) => {

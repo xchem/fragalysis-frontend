@@ -48,6 +48,15 @@ export const toggleRhsMainStatusFilter = status => (dispatch, getState) => {
   );
 };
 
+// Filters operate on individual designs. A matching member reveals the whole pose in the navigator.
+const getNavigatorPoses = (members, groupedPosesById, compare, columnOptions) => {
+  if (!members.some(member => groupedPosesById.has(member.parent_pose_id))) return members;
+  const parents = new Set(members.map(member => groupedPosesById.get(member.parent_pose_id) ?? member));
+  const ordered = [...parents];
+  if (compare) ordered.sort(compare);
+  return createObservationProjection({ ...columnOptions, filters: {} })(ordered);
+};
+
 export const projectRhsObservationResult = ({
   data,
   observations,
@@ -64,7 +73,11 @@ export const projectRhsObservationResult = ({
   if (columnOptions.activeOnly) {
     const poses = mergeDisplayedRhsPoses({ data, normalPoses: [], displayedIds: activeIds, compare, columnOptions });
     const ids = new Set(activeIds);
-    return { poses, reviewPoses: poses, observations: data.observations.filter(obs => ids.has(String(obs.id))) };
+    return {
+      poses: getNavigatorPoses(poses, data.groupedPosesById, compare, columnOptions),
+      reviewPoses: poses,
+      observations: data.observations.filter(obs => ids.has(String(obs.id)))
+    };
   }
   const matchesGrade = createRhsMainStatusPredicate(columnOptions.mainStatusFilters, columnOptions.allStatuses);
   let matching = searchRhsObservations(search, observations, data.poses, searchSettings, searchObservations);
@@ -102,5 +115,9 @@ export const projectRhsObservationResult = ({
   );
   const ids = new Set(poses.flatMap(pose => pose.associatedObs.map(observation => String(observation.id))));
   const reviewPoses = mergeDisplayedRhsPoses({ data, normalPoses, displayedIds, compare, columnOptions });
-  return { poses, reviewPoses, observations: matching.filter(observation => ids.has(String(observation.id))) };
+  return {
+    poses: getNavigatorPoses(poses, data.groupedPosesById, compare, columnOptions),
+    reviewPoses,
+    observations: matching.filter(observation => ids.has(String(observation.id)))
+  };
 };

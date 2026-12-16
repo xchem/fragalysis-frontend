@@ -72,6 +72,17 @@ export const createTagPost = (tag, targetName, msg) => {
   });
 };
 
+// Recover the link after an interrupted create without posting the message a second time.
+export const findTagPostUrl = async (tag, targetName) => {
+  const { data } = await api({ url: `${base_url}/api/discourse_post/`, params: { post_title: tag.tag } });
+  if (data?.message === 'No Posts Found') return null;
+  if (!data?.Posts) throw new Error(data?.message || 'Could not look up the tag discussion.');
+  const response = await createTagPost(tag, targetName, '');
+  const url = response.data?.['Post url'];
+  if (!url) throw new Error(response.data?.message || 'Could not recover the tag discussion link.');
+  return url;
+};
+
 export const getExistingPost = projectName => {
   let jsonData = getDiscourseRequestObject({
     post_title: projectName

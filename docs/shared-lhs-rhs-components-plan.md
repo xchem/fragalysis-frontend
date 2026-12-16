@@ -435,3 +435,53 @@ without any poses. After supplying the five design poses, all nine tests in that
 2. Open the v5a observation count, select and deselect the design, and check that all three editing controls stay
    hidden while the ligand toggle and observation selector remain usable.
 3. Open a hit with two observations. Select one and check that the three editing controls are available on the LHS.
+
+### RHS pose editing follow-up, 2026-12-16
+
+The user requested **Set main observation** and **Manage poses** in the RHS Observations dialog and explicitly kept **Change XCA tags** hidden. This revises the December 3 footer restriction. The signed-in requirement, backend pose IDs, and individual navigator rows for grouped designs still apply.
+
+The Designs wrapper supplies pose operations to the shared Observations dialog. The selected design resolves to its persisted parent in `rhs_compounds_list`. Destination choices come from that same collection and must share the source compound and canonical site. A split row's display ID is only used to track its dialog. Moves use the existing destination PATCH and splits use the existing POST. A design with a null observation code supplies its virtual name when creating a pose. After Django accepts the write, the frontend updates design membership and the moved observations' pose links. A failed write keeps the source available for retry. The nested tag editor retains its existing bindings. [Design wrapper](../js/components/preview/molecule/poseListRHS.js) · [Pose operations](../js/components/preview/molecule/observationDialogPoseOperations.js) · [Dialog tests](../js/components/preview/molecule/observationsDialogPoseOperations.test.js)
+
+| Check | Result |
+| --- | --- |
+| Navigator integration and regression | **PASS.** `corepack yarn test --maxWorkers=4 --silent` passed 1,075 tests in 144 suites. A final `corepack yarn test:ci --runTestsByPath js/components/preview/molecule/observationsDialogPoseOperations.test.js --silent` passed all 21 cases after tightening the feedback assertions. The dialog tests mount each navigator with real reducers and mock HTTP. They cover grouped and singleton writes, overlapping hit/design IDs, the virtual name, selection and sign-in gates, XCA visibility, and rejected writes. The initial focused run exposed one fixture assertion that assumed the edited parent sorted first. It now resolves the parent by ID. |
+| Local Django API on Flavi_NS5_RdRp | **PASS.** Exercised the running Django version and local database with an authenticated REST framework test client inside a rolled-back transaction. Moved v1a (403) into v1b's pose (325) with PATCH 200, changed the group's main to 403 with PATCH 200, and split v1b (404) into its own pose with POST 201. Fresh GETs confirmed source deletion, destination membership, the changed main, and both singleton memberships. Verified the original links to poses 324 and 325 after rollback. |
+| Production bundle and assets | **PASS.** `corepack yarn build` validated the single main chunk with the two usual Webpack size warnings. `corepack yarn verify:moorhen-assets` verified 262 files. Restored the running development server's bundle reference. |
+| Static checks | **PASS.** Targeted ESLint on all five touched JavaScript files reported zero errors and four existing warnings. `git diff --check` passed. |
+| Signed-in Chrome and user acceptance | **NOT RUN** through the signed-in browser. Chrome opened the local landing page. Desktop control stopped on a physical Escape during sign-in. User acceptance is pending. |
+
+For manual acceptance on the disposable Flavi target, open **Designs → Observations** for v1a, select it, and use **Manage poses** to move it to v1b. Open v1a again in the grouped design, set it as main, and split v1b with **new pose from selection**. Reload and verify each design has its own pose and that Change XCA tags stays hidden.
+
+#### Signed-in Chrome persistence check, 2026-12-16
+
+**PASS.** Used the RHS Observations dialog in the signed-in Chrome Preview of `Flavi_NS5_RdRp` on `127.0.0.1:8080`. Initially v1a (403) and v1b (404) belonged to separate poses, 324 and 325. Selected v1a and clicked **Manage poses → move selection to v1b**. Chrome confirmed the move, and a fresh Django GET returned pose 325 with members 404 and 403. Reopened v1a and clicked **Set main observation**. Chrome named v1a in the success message and the API returned main 403 on pose 325. Selected v1b in its own dialog and clicked **Manage poses → new pose from selection**.
+
+Reloaded the Chrome page, waited for the target to download, reopened Designs and opened both observation counts. Each dialog showed its corresponding design. Fresh reads of both observations and their linked poses confirmed the persisted result.
+
+| Design | Observation | Pose after reload | Main | Members |
+| --- | ---: | ---: | ---: | --- |
+| v1a | 403 | 325 | 403 | 403 |
+| v1b | 404 | 1461 | 404 | 404 |
+
+The original destination retained its display name `v1b` when its main changed. The new pose also has display name `v1b`. The navigator showed separate v1a and v1b rows after reload. The local database retains the tested result.
+
+### Grouped Designs navigator, 2026-12-16
+
+The user authorized replacing individual RHS navigator rows with one row per backend pose. The observation count must open all members of that pose, as it does on Hits. Design Review must continue to show one card per observation. This supersedes the navigator-row requirement in the December 3 implementation. The scope is the frontend and includes testing v1a and v1b on localhost.
+
+Implement grouping before navigator pagination and transfer navigation. Keep existing observation-level filter matches for both views. When any member matches, show its complete parent in the navigator and sort the grouped rows using the current settings. Review continues to order and filter individual members. Verify grouped membership, sibling edits, filters and card identities in Jest. On Flavi_NS5_RdRp, group v1a with v1b, open the count, compare the two Review cards and repeat after reload.
+
+`buildRhsObservationData` now indexes grouped backend poses and fills missing members from the loaded observations. `projectRhsObservationResult` maps matching members back to those poses before the navigator paginates or navigates. Design Review, search and tag editing continue to use individual observations. The shared Observations dialog receives the complete pose with its backend ID. This is a frontend change.
+
+| Verification | Result |
+| --- | --- |
+| Focused Jest | **PASS.** 69 tests across the RHS result, observation data, dialog operations and Review retention suites. Group tests cover a partially populated pose, row sorting, a non-main search match, active-only filtering, distinct Review entries and grouped dialog edits. |
+| Full Jest and timeout retries | The four-worker full run alongside the build passed 1,071 of 1,076 tests across 144 suites. Five UI tests exceeded Jest's default five-second deadline. The serial full run passed 1,073 and timed out on three of those same tests. **PASS** for all five on targeted reruns with `--testTimeout=30000`, covering the grouped dialog, hit tagging, Review ligand display, inspiration navigation and a late structure-filter response. Across these runs all 1,076 tests passed. |
+| Build and static checks | **PASS.** The production build validated the Django stats contract with the two existing size warnings. The asset verifier checked 262 Moorhen files. ESLint reported no findings in the five JavaScript files touched by this grouping change. |
+| Signed-in Chrome on Flavi_NS5_RdRp | **PASS.** Pose 1461 initially contained v1a (403) and v1b (404), with v1b main. Designs showed one v1b row with count 2. Its dialog listed both observations and Review had separate cards and details buttons for each. Splitting v1a produced two rows of 1 and increased the pose total from 1135 to 1136. Moving v1a back into v1b restored the single row and 1135 poses for 1136 observations. Reloading preserved the grouped dialog and both Review cards. |
+| Search and main selection in Chrome | **PASS.** Searching for the non-main v1a showed one v1b row with count 2 and a single matching v1a Review card. Cleared the search and set v1a as main in the grouped dialog. Chrome confirmed observation 403. A second page reload showed one v1a row with count 2. |
+| Live navigation | **PASS** for two forward/back trips between the grouped pose and v2a using the toolbar, first with ligand display, then with the protein control enabled too. The active row changed to the destination on each transfer. **NOT RUN** for explicit shared-inspiration or density-map selection, native resource inspection or tab-memory profiling. The tested designs' density controls were disabled. |
+
+User acceptance is pending. On the local Flavi target, open **Designs** and click **2** on the v1a row to see v1a and v1b. Open **Review** to see a card for each. The local pair was left grouped in pose 1461 with v1a as main.
+
+**Follow-up split and reload — PASS.** On the same target, selected only v1b and used **Manage poses → new pose from selection**. Chrome confirmed the move. After a full reload, Designs showed separate v1a and v1b rows, each with a count of 1. Opening each count showed only its named observation. Design Review showed a v1a card and a v1b card, each with its own Details button. The local pair was left in separate poses with Review open.

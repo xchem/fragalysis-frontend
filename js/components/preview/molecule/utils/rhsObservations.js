@@ -75,9 +75,12 @@ export const buildRhsObservationData = ({ observations = [], poses = [], molecul
 
   const findObservation = id => allById.get(observationKey(id)) || rhsById.get(observationKey(id));
   const resolvedPoses = poses.map(pose => {
-    let associatedObs = pose.associatedObs?.length
-      ? pose.associatedObs
-      : (pose.site_observations || []).map(findObservation).filter(Boolean);
+    let associatedObs = pose.associatedObs || [];
+    if (pose.site_observations?.length > associatedObs.length) {
+      const knownIds = new Set(associatedObs.map(observationKey));
+      const missing = pose.site_observations.filter(id => !knownIds.has(observationKey(id)));
+      associatedObs = [...associatedObs, ...missing.map(findObservation).filter(Boolean)];
+    }
     if (!associatedObs.length && pose.main_site_observation !== null && pose.main_site_observation !== undefined) {
       associatedObs = [
         findObservation(pose.main_site_observation) || {
@@ -98,6 +101,7 @@ export const buildRhsObservationData = ({ observations = [], poses = [], molecul
       datasetIdsByObservation.has(observationKey(observation))
     ),
     poses: splitRhsPosesByObservation(resolvedPoses),
+    groupedPosesById: new Map(resolvedPoses.filter(pose => pose.associatedObs.length > 1).map(pose => [pose.id, pose])),
     datasetIdsByObservation
   };
 };
