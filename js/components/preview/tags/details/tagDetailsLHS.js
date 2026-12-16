@@ -65,7 +65,8 @@ export const TagDetailsLHS = memo(({ expandHandler = null }) => {
   return (
     <TagDetails
       preTagList={preTagList}
-      selectTags={lhsTagSelection.selectTags}
+      selection={lhsTagSelection}
+      expandedPlacement="right-start"
       panelLayoutItemName={layoutItemNames.TAG_DETAILS}
       expandHandler={expandHandler}
       TagDetailRowComponent={TagDetailRowLHS}

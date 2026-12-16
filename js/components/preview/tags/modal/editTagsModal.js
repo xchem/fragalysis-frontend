@@ -57,7 +57,7 @@ function TagConfirmation({ title, children, cancelLabel = 'Cancel', confirmLabel
   );
 }
 
-function TagGridDialog({ targetId, metaCategory, setOpenDialog }) {
+function TagGridDialog({ targetId, metaCategory, setOpenDialog, initialCategoryId }) {
   const dispatch = useDispatch();
   const targetName = useSelector(state => state.apiReducers.target_on_name);
   const tags = useSelector(state => state.apiReducers.tagList);
@@ -69,7 +69,8 @@ function TagGridDialog({ targetId, metaCategory, setOpenDialog }) {
   const compoundsByObservation = useMemo(() => indexObservationCompounds(observations), [observations]);
   const persisted = useMemo(() => savedRows(tags, categoriesById, metaCategory), [tags, categoriesById, metaCategory]);
 
-  const [entry, setEntry] = useState(() => emptyEntry(metaCategory));
+  const initialCategory = categories.find(category => category.id === initialCategoryId);
+  const [entry, setEntry] = useState(() => emptyEntry(metaCategory, initialCategory));
   const [drafts, setDrafts] = useState(new Map());
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState('');
@@ -129,7 +130,7 @@ function TagGridDialog({ targetId, metaCategory, setOpenDialog }) {
     nextId.current += 1;
     const staged = stageEntry(entry, 'new-' + nextId.current, entryIds);
     updateDraft(staged.key, staged);
-    setEntry(emptyEntry(metaCategory));
+    setEntry(emptyEntry(metaCategory, initialCategory));
     clearRowError(ENTRY_KEY);
     return staged;
   }
@@ -217,7 +218,10 @@ function TagGridDialog({ targetId, metaCategory, setOpenDialog }) {
       maxWidth="lg"
       aria-labelledby="edit-tags-title"
       onClose={requestClose}
-      slotProps={{ paper: { ref: paper, sx: { maxHeight: '85vh' } } }}
+      slotProps={{
+        paper: { ref: paper, sx: { maxHeight: '85vh' } },
+        transition: { onEntered: () => initialCategory && paper.current?.querySelector('tfoot input')?.focus() }
+      }}
     >
       <DialogTitle
         component="div"
@@ -287,10 +291,16 @@ function TagGridDialog({ targetId, metaCategory, setOpenDialog }) {
   );
 }
 
-export function EditTagsModal({ open, metaCategory, setOpenDialog }) {
+export function EditTagsModal({ open, metaCategory, setOpenDialog, initialCategoryId }) {
   const targetId = useSelector(state => state.apiReducers.target_on);
   const side = metaCategory || TAG_META_CATEGORIES.LHS;
   return open && DJANGO_CONTEXT.pk ? (
-    <TagGridDialog key={targetId + '-' + side} targetId={targetId} metaCategory={side} setOpenDialog={setOpenDialog} />
+    <TagGridDialog
+      key={targetId + '-' + side}
+      targetId={targetId}
+      metaCategory={side}
+      setOpenDialog={setOpenDialog}
+      initialCategoryId={initialCategoryId}
+    />
   ) : null;
 }

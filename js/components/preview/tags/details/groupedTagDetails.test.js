@@ -1,10 +1,10 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { rootReducer } from '../../../../reducers/rootReducer';
-import { setTargetOn } from '../../../../reducers/api/actions';
+import { setCategoryList, setTargetOn } from '../../../../reducers/api/actions';
 import { setUnifiedFilterItem } from '../../../../reducers/selection/actions';
 import { getTheme } from '../../../../theme';
 import { ThemeProvider } from '../../../../ui/styles';
@@ -69,19 +69,41 @@ function mount() {
 
 const button = (panel, name) => panel.getByRole('button', { name });
 const toggle = (panel, name) => fireEvent.click(button(panel, name));
+const collapsedCategories = panel =>
+  panel
+    .getAllByRole('button', { expanded: false })
+    .filter(button => !button.hasAttribute('aria-haspopup'))
+    .map(button => button.getAttribute('aria-label'));
 
 describe('grouped Tag Details', () => {
+  it('uses the current backend category colour for compact and expanded headings on both sides', () => {
+    expect.hasAssertions();
+    const { store, hits, designs } = mount();
+    toggle(hits, 'Expand tags');
+    toggle(designs, 'Expand tags');
+    const siteColour = side =>
+      within(screen.getByRole('dialog', { name: 'Expanded tags · ' + side }))
+        .getByRole('region', { name: 'Site' })
+        .style.getPropertyValue('--category-colour');
+
+    expect(button(hits, 'Site')).toHaveStyle({ backgroundColor: '#ffcc00' });
+    expect(button(designs, 'Site')).toHaveStyle({ backgroundColor: '#ffcc00' });
+    expect(siteColour('Hits')).toBe('#ffcc00');
+    expect(siteColour('Designs')).toBe('#ffcc00');
+
+    const refreshed = categories.map(category => (category.id === 2 ? { ...category, colour: '#326597' } : category));
+    act(() => store.dispatch(setCategoryList(refreshed)));
+    expect(button(hits, 'Site')).toHaveStyle({ backgroundColor: '#326597' });
+    expect(button(designs, 'Site')).toHaveStyle({ backgroundColor: '#326597' });
+    expect(siteColour('Hits')).toBe('#326597');
+    expect(siteColour('Designs')).toBe('#326597');
+  });
+
   it('starts collapsed, groups eligible tags on each side and keeps selection as categories close', () => {
     expect.hasAssertions();
     const { store, hits, designs } = mount();
-    expect(hits.getAllByRole('button', { expanded: false }).map(b => b.getAttribute('aria-label'))).toStrictEqual([
-      'Site',
-      'Crystal form'
-    ]);
-    expect(designs.getAllByRole('button', { expanded: false }).map(b => b.getAttribute('aria-label'))).toStrictEqual([
-      'Site',
-      'Other'
-    ]);
+    expect(collapsedCategories(hits)).toStrictEqual(['Site', 'Crystal form']);
+    expect(collapsedCategories(designs)).toStrictEqual(['Site', 'Other']);
     expect(button(hits, 'Site')).toHaveTextContent('1 / 2');
     expect(button(hits, 'Site')).toHaveAccessibleDescription('1 of 2 selected');
     expect(hits.queryByText('10 - A')).toBeNull();
@@ -106,6 +128,59 @@ describe('grouped Tag Details', () => {
     toggle(hits, 'Select all tags');
     expect(store.getState().selectionReducers.lhs_selectedTagList).toStrictEqual([tags[1], tags[0], tags[2]]);
     expect(store.getState().selectionReducers.rhs_selectedTagList).toStrictEqual([tags[6]]);
+  });
+
+  it('attaches category columns to the correct panel and shares selection without expanding the compact groups', async () => {
+    expect.hasAssertions();
+    const { store, hits, designs } = mount();
+    toggle(hits, 'Expand tags');
+    const dialog = screen.getByRole('dialog', { name: 'Expanded tags · Hits' });
+    const expanded = within(dialog);
+    await waitFor(() => expect(dialog.parentElement).toHaveAttribute('data-popper-placement', 'right-start'));
+    expect(button(hits, 'Collapse tags')).toHaveAttribute('aria-controls', dialog.id);
+    expect(expanded.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toStrictEqual([
+      'All data',
+      'Site',
+      'Crystal form'
+    ]);
+    expect(expanded.queryByText(/Hidden|Download|Excluded|Design|New tag/)).toBeNull();
+    expect(button(expanded, '10 - A')).toHaveAttribute('aria-pressed', 'true');
+    toggle(expanded, '2 - B');
+    expect(button(hits, 'Site')).toHaveTextContent('2 / 2');
+    expect(button(hits, 'Site')).toHaveAttribute('aria-expanded', 'false');
+    toggle(expanded, 'All');
+    expect(button(hits, 'Show all hits')).toHaveAttribute('aria-pressed', 'true');
+    toggle(hits, 'Show all hits');
+    expect(button(expanded, 'All')).toHaveAttribute('aria-pressed', 'false');
+    toggle(hits, 'Sort by tag name');
+    expect(expanded.getByRole('region', { name: 'Site' })).toHaveTextContent('10 - A2 - B');
+    toggle(designs, 'Expand tags');
+    const rhs = screen.getByRole('dialog', { name: 'Expanded tags · Designs' });
+    await waitFor(() => expect(rhs.parentElement).toHaveAttribute('data-popper-placement', 'left-start'));
+    toggle(within(rhs), 'Design');
+    expect(store.getState().selectionReducers.rhs_selectedTagList).toStrictEqual([tags[6]]);
+    expect(store.getState().selectionReducers.lhs_selectedTagList).toStrictEqual([tags[0], tags[1]]);
+    fireEvent.keyDown(rhs, { key: 'Escape' });
+    expect(rhs).not.toBeInTheDocument();
+    expect(button(designs, 'Expand tags')).toHaveFocus();
+    toggle(expanded, 'Close expanded tags');
+    expect(dialog).not.toBeInTheDocument();
+    expect(button(hits, 'Site')).toHaveTextContent('2 / 2');
+    toggle(hits, 'Expand tags');
+    toggle(hits, 'Collapse tags');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the expanded table in sync with search and closes it on target change', async () => {
+    expect.hasAssertions();
+    const { hits, store } = mount();
+    toggle(hits, 'Expand tags');
+    const dialog = screen.getByRole('dialog', { name: 'Expanded tags · Hits' });
+    fireEvent.change(hits.getByPlaceholderText('Search tags'), { target: { value: 'needle' } });
+    await waitFor(() => expect(within(dialog).queryByRole('region', { name: 'Site' })).toBeNull(), { timeout: 2500 });
+    expect(button(within(dialog), 'Needle')).toBeInTheDocument();
+    act(() => store.dispatch(setTargetOn(11)));
+    expect(dialog).not.toBeInTheDocument();
   });
 
   it('sorts inside each group and resets expansion when the target changes', () => {

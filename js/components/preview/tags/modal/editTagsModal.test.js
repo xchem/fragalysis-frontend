@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
@@ -69,6 +69,26 @@ const entry = () => row('New tag');
 const typeName = (cells, value) => fireEvent.change(cells.getByLabelText('Display name'), { target: { value } });
 
 describe('editable tag grid', () => {
+  it.each(['lhs', 'rhs'])('starts a new %s tag from its expanded category only on request', async side => {
+    expect.hasAssertions();
+    const store = mount(side);
+    act(() => store.dispatch(setTagList([...tags, { id: 8, tag: 'Series A', category: 9, meta_category: side }])));
+    fireEvent.click(button('Expand tags'));
+    expect(screen.queryByRole('button', { name: 'New tag in Site' })).toBeNull();
+    fireEvent.click(button('New tag in Series'));
+    expect(entry().getByLabelText('Category')).toHaveValue('9');
+    expect(entry().getByLabelText('Colour').title).toBe('#aabbcc');
+    expect(entry().getByLabelText('Side')).toHaveValue(side);
+    expect(button('Save')).toBeDisabled();
+    await waitFor(() => expect(entry().getByLabelText('Display name')).toHaveFocus());
+    fireEvent.click(button('Cancel'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(button('New tag in Series')).toBeInTheDocument();
+    open();
+    expect(entry().getByLabelText('Category')).toHaveValue('8');
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it.each(['lhs', 'rhs'])('opens through the %s launcher with the full eligible tag list', side => {
     expect.hasAssertions();
     mount(side);

@@ -20,10 +20,16 @@ export function savedRows(tags, categoriesById, side) {
     }));
 }
 
-export function emptyEntry(side) {
+export function emptyEntry(side, category) {
   return {
     key: ENTRY_KEY,
-    base: { tag: '', category: DEFAULT_CATEGORY, colour: DEFAULT_TAG_COLOR, hidden: false, meta_category: side },
+    base: {
+      tag: '',
+      category: category?.id ?? DEFAULT_CATEGORY,
+      colour: categoryColour(category),
+      hidden: false,
+      meta_category: side
+    },
     changes: {}
   };
 }

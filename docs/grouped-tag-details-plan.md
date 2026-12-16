@@ -64,3 +64,58 @@ The user reported that adding a tag to the initial selection broke the Hit navig
 
 1. Leave the initial Site selected and add Crystal form **F1 - I222**. Compare the borders of short and wrapped observations with their molecule drawings and coloured cells.
 2. Switch between Union and Intersection, then deselect F1. Confirm the shorter rows stay compact throughout.
+
+## Stage 2 — Expanded tag table
+
+The new mockup adds an Expand tags / Collapse tags control and shows tags in coloured category columns, with All data and category-specific New tag actions. The user requested an attached dialog on the right of Hits and the left of Designs, following Observations and Inspirations.
+
+### First-pass choices and dependencies
+
+- Keep the existing panel interactive. Share its eligible tags, search, ordering and side-specific selection with the dialog. Preserve the compact view's own expansion choices. Use the existing Show all action for All.
+- Use the loaded categories. For signed-in users, open the existing editor with the chosen editable category and side. Preserve Save, validation, membership and permission rules. No backend or snapshot changes.
+- Keep category headings visible while scrolling long columns. Close from the launcher, the dialog or the owning panel. The exact column widths and palette remain open for refinement. No new category definitions or migrations are planned.
+
+### Verification plan
+
+Exercise both wrappers, search, tag selection, All, close and the editor shortcut in Jest. Check the dialog's position and scrolling in the local Django Preview. Compare both sides and confirm selections remain active after closing.
+
+### Implemented on 2026-12-14
+
+- `tagDetailsLHS.js` supplies right-start placement and `tagDetailsRHS.js` supplies left-start. The shared `tagDetails.js` anchors `expandedTagsDialog.js` to the owning panel using the same MUI Popper and Panel pattern as Observations and Inspirations. The compact panel remains interactive. On narrow panels, Show all and Show untagged omit the side from their visible text and retain their full accessible names.
+- Expand tags opens a separate column for each visible category plus All data. Each column scrolls independently below its heading. The table scrolls horizontally when the available width runs out. The supplied category examples only appear if the target has matching data. Selections use the same actions as the compact rows through `tagRowSelection.js`. All toggles the panel's Show all setting. Search and sorting also follow the panel.
+- Collapse tags, the close button, Escape inside the dialog and collapsing the owning panel all close the expansion. Neither side clears the other side's selections. The two dialogs can be open at once and may overlap on narrow windows.
+- For signed-in users, + New tag is available in editable columns. `editTagsModal.js` and `tagGridDraft.js` initialise the blank row with the chosen category, colour and side and focus its display name. The shortcut leaves the editor clean until the user edits a value. Direct Edit tags retains its existing defaults. No API or saved-state changes.
+
+### Verification
+
+- **PASS** — `corepack yarn test:ci js/components/preview/tags/ js/components/preview/review/rhsShowAll.test.js js/components/preview/ResizableLayout.test.js` passed 52 tests across 11 suites. Tests cover both placements, eligible tags, selection, All, sorting, search, independent closing, target changes, creation permissions, correct editor defaults and cancellation without writes.
+- **PASS** — `corepack yarn test:ci --runTestsByPath js/reactCompatibility.test.js js/ui/uiCompatibility.test.js --silent` passed 34 tests across two suites. Targeted ESLint, Prettier and whitespace checks passed.
+- **PASS** — Signed-in Chrome on the same local Django target. At 2560 px the Hits panel ended and its dialog began at x=548. The Designs panel began and its dialog ended at x=2152. Selecting Site tags 2 and 60 updated the compact count to 3 / 60 while Site stayed collapsed. Only the Site column scrolled. Designs search narrowed two tags to one and clearing it restored both. New tag in Other opened the Designs editor with the name focused and Save disabled. Cancel returned to the dialog without a discard prompt. Escape closed only Designs and returned focus. Collapse tags and collapsing the parent also closed the relevant dialog.
+- **PASS** — At 1280 × 840 the Hits dialog remained to the right and fit 744 px of columns in a 708 px horizontal scroll area. Restored the original viewport. A local service-status notification briefly covered part of the Hits header during inspection. Measurements and interaction checks used the live browser DOM when screenshots timed out.
+- **NOT RUN** — The local target only offered Other for creation. Automated fixtures covered a non-default Series category. The live check cancelled before Save. The full suite, production build and unrelated viewer workflows were outside this change. User acceptance remains pending.
+
+### Suggested manual checks
+
+1. Open Expand tags on each side and compare the category labels and placement. Scroll a long column, select a tag and check the compact count and navigator.
+2. Try a search and clear it. Open + New tag in an editable column, check the side and category, then cancel and collapse the dialog.
+
+## Follow-up — Backend category colours, 2026-12-14
+
+The user requested backend colours for all category headers in both views. This supersedes the first-pass heading palette. In `tagDetails.js` each group now takes its colour directly from the category via the existing `categoryColour` helper. The compact panel and expanded dialog share that value, including when two categories have the same colour. The existing default applies if a category has no colour. The synthetic All data control has no backend category and uses the app theme's black in `expandedTagsDialog.js`. Individual tag records and the API are unchanged.
+
+- **PASS** — `corepack yarn test:ci js/components/preview/tags/details/ --silent` passed 14 tests across four suites. The new test checks both sides' compact backgrounds and expanded column colour variables before and after a category refresh, including colours with and without a leading hash.
+- **PASS** — Targeted ESLint, Prettier and whitespace checks.
+- **NOT RUN** — A fresh browser check and full build were outside this colour-only follow-up. User acceptance remains pending.
+
+Suggested manual check — compare Site and Crystal form in Tag Details and Expand tags on the local target. Both should use the yellow supplied for those categories. Check Other in Designs against its category colour.
+
+## Follow-up — Compact Hits sidebar, 2026-12-14
+
+The user set the preferred width in Chrome and requested a compact default with one line of Tag Details actions and one line of observation buttons. The reference sidebar measured 468 CSS px, excluding the 20 px divider. `ResizableLayout.js` now starts Hits at 468 px instead of 540 px. Designs stays at 400 px. Manual resizing, narrow-panel wrapping and saved state are unchanged.
+
+- **PASS** — `corepack yarn test:ci` for `ResizableLayout.test.js`, Tag Details, `poseRowWrapper.test.js` and `detailView.test.js` passed 34 tests in seven suites. All four layout tests passed again after grouping the new test. It checks the starting widths and a divider drag that leaves the right panel and viewer canvas intact.
+- **PASS** — Targeted ESLint, Prettier on the test file, whitespace checks and the webpack development build. **FAIL** — Prettier on `ResizableLayout.js` also flagged the original file at HEAD. The formatting difference is unchanged.
+- **PASS** — In the signed-in Chrome reference all five Tag Details buttons fit on one line. A fresh signed-out local Django Preview of `Flavi_NS5_RdRp` opened at 468 px. Expand tags and Collapse tags both fit, and the dialog started at the panel's right edge (x=476). A/L/P/C/S/D/V stayed together on the three initial rows and all 60 loaded rows after adding F1 - I222. Hiding and reopening Hits restored 468 px. Toggling Designs preserved both widths.
+- **NOT RUN** — The local session lacked Edit tags. The full-list check exposed only 30 rows after refresh, so the 60-row check does not cover all 113 poses. Browser measurements used DOM bounds because screenshot capture timed out. Divider dragging was tested in Jest. Viewer rotation, alternate layouts, snapshot workflows, the full suite and the production build were outside this default-width change. User acceptance remains pending.
+
+Suggested manual check — open a fresh signed-in Preview, toggle Expand tags and select a second tag. Check the two button rows, then drag the divider to confirm manual sizing.

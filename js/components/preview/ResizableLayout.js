@@ -31,7 +31,7 @@ const useStyles = makeStyles(theme => ({
   ngl: { flex: 1, minHeight: 0 }
 }));
 
-const lhsInitialWidth = 540;
+const lhsInitialWidth = 468;
 const rhsInitialWidth = 400;
 const SIDE_MIN_WIDTH = 300;
 const NGL_MIN_WIDTH = 160;

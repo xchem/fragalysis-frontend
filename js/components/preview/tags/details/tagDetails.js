@@ -5,10 +5,16 @@ import { makeStyles } from '../../../../ui/styles';
 import { Panel } from '../../../common/Surfaces/Panel';
 import TagDetailRow from './tagDetailRow';
 import TagGridRows from './tagGridRows';
-import { compareTagsAsc, compareTagsDesc, getCategoriesToBeRemovedFromTagDetails } from '../utils/tagUtils';
+import {
+  compareTagsAsc,
+  compareTagsDesc,
+  getCategoriesToBeRemovedFromTagDetails,
+  getEditNewTagCategories
+} from '../utils/tagUtils';
 import { categoryColour } from '../modal/tagGridDraft';
 import { getFontColorByBackgroundColor } from '../../../../utils/colors';
-import { getAllSelectedTags } from '../../molecule/redux/selectors';
+import { defaultTagSelection, useTagClick } from './tagRowSelection';
+import ExpandedTagsDialog from './expandedTagsDialog';
 import { UnfoldMore, KeyboardArrowDown, KeyboardArrowUp, KeyboardArrowRight } from '@mui/icons-material';
 import SearchField from '../../../common/Components/SearchField';
 import { setPanelsExpanded } from '../../../../reducers/layout/actions';
@@ -26,6 +32,7 @@ export const defaultHeaderPadding = 15;
 
 const useStyles = makeStyles(theme => ({
   body: {
+    containerType: 'inline-size',
     display: 'flex',
     flexDirection: 'column',
     height: '100%',
@@ -81,6 +88,14 @@ const useStyles = makeStyles(theme => ({
       paddingInline: theme.spacing(0.25),
       letterSpacing: 'normal'
     }
+  },
+  editorActions: {
+    display: 'flex',
+    gap: theme.spacing(0.5)
+  },
+  sideLabel: {
+    marginLeft: '0.3em',
+    '@container (max-width: 448px)': { display: 'none' }
   },
   columnLabel: {
     display: 'flex',
@@ -165,26 +180,16 @@ const categoryLabels = {
   DataTypes: 'Data type'
 };
 
-// Site and Crystal form share an API colour. Only the group headings use this palette.
-const headingColours = {
-  'Data type': '#B4E3A2',
-  Site: '#E4A0DD',
-  'Crystal form': '#FFCC00',
-  Other: '#DCE4F3'
-};
-
 function TagGroup({ group, search, selectedIds, grid, classes, children }) {
   const [expanded, setExpanded] = useState(false);
   const [collapsedSearch, setCollapsedSearch] = useState(null);
   const id = useId();
-  const { category, tags } = group;
+  const { label, colour, tags } = group;
   if (!tags.length) return null;
 
   // Searching temporarily reveals matches without changing the user's normal expansion choices.
   const open = search ? collapsedSearch !== search : expanded;
   const toggle = () => (search ? setCollapsedSearch(open ? search : null) : setExpanded(!expanded));
-  const label = categoryLabels[category?.category] || category?.category || 'Uncategorised';
-  const colour = headingColours[label] || categoryColour(category);
   const selected = tags.filter(tag => selectedIds.has(tag.id)).length;
 
   return (
@@ -220,7 +225,8 @@ const TagDetails = memo(
   ({
     expandHandler = null,
     preTagList,
-    selectTags = getAllSelectedTags,
+    selection = defaultTagSelection,
+    expandedPlacement = 'right-start',
     panelLayoutItemName,
     TagDetailRowComponent = TagDetailRow,
     itemLabelPlural = 'hits',
@@ -245,9 +251,13 @@ const TagDetails = memo(
     const { moleculesAndTagsAreLoading } = useContext(LoadingContext);
     const targetId = useSelector(state => state.apiReducers.target_on);
     const tagCategories = useSelector(state => state.apiReducers.categoryList);
-    const selectedTags = useSelector(selectTags);
+    const selectedTags = useSelector(selection.selectTags);
+    const handleTagClick = useTagClick(selection);
     const selectedIds = useMemo(() => new Set(selectedTags.map(tag => tag.id)), [selectedTags]);
-    const [showEditTagsModal, setShowEditTagsModal] = useState(false);
+    const [editor, setEditor] = useState(null);
+    const [expansion, setExpansion] = useState(null);
+    const expanded = !!expansion && expansion.targetId === targetId;
+    const dialogId = useId();
     const [tagSearch, setTagSearch] = useState(null);
     const searchKey = `${targetId}-${searchResetKey}`;
     const search = tagSearch?.key === searchKey && tagSearch.value ? tagSearch : null;
@@ -263,11 +273,20 @@ const TagDetails = memo(
 
     const groups = useMemo(() => {
       const categories = new Map(tagCategories.map(category => [category.id, category]));
+      const editable = new Set(getEditNewTagCategories(tagCategories).map(category => category.id));
       const byId = new Map();
       const query = search?.value.toLowerCase();
       for (const tag of tagList) {
         if (!byId.has(tag.category)) {
-          byId.set(tag.category, { id: tag.category, category: categories.get(tag.category), tags: [] });
+          const category = categories.get(tag.category);
+          const label = categoryLabels[category?.category] || category?.category || 'Uncategorised';
+          byId.set(tag.category, {
+            id: tag.category,
+            label,
+            colour: categoryColour(category),
+            canCreate: editable.has(tag.category),
+            tags: []
+          });
         }
         if (!query || tag.tag.toLowerCase().includes(query)) byId.get(tag.category).tags.push(tag);
       }
@@ -316,8 +335,9 @@ const TagDetails = memo(
       else onSelectAllTags(tagList);
     };
 
-    const handleEditTagsButton = () => {
-      setShowEditTagsModal(!showEditTagsModal);
+    const closeExpansion = () => {
+      setExpansion(null);
+      expansion?.trigger.focus();
     };
 
     return (
@@ -329,6 +349,7 @@ const TagDetails = memo(
         title="Tag Details"
         onExpandChange={useCallback(
           expanded => {
+            if (!expanded) setExpansion(null);
             dispatch(setPanelsExpanded(panelLayoutItemName, expanded));
             expandHandler && expandHandler(expanded);
           },
@@ -383,10 +404,11 @@ const TagDetails = memo(
                 variant="text"
                 size="small"
                 data-id="showUntaggedHitsButton"
+                aria-label={'Show untagged ' + itemLabelPlural}
                 aria-pressed={Boolean(displayUntaggedMolecules)}
                 className={displayUntaggedMolecules ? classes.contColButtonSelected : classes.contColButton}
               >
-                Show untagged {itemLabelPlural}
+                Show untagged <span className={classes.sideLabel}>{itemLabelPlural}</span>
               </Button>
             </Grid>
             <Grid item>
@@ -397,10 +419,11 @@ const TagDetails = memo(
                 variant="text"
                 size="small"
                 data-id="showAllHitsButton"
+                aria-label={'Show all ' + itemLabelPlural}
                 aria-pressed={Boolean(displayAllMolecules)}
                 className={displayAllMolecules ? classes.contColButtonSelected : classes.contColButton}
               >
-                Show all {itemLabelPlural}
+                Show all <span className={classes.sideLabel}>{itemLabelPlural}</span>
               </Button>
             </Grid>
             <Grid item>
@@ -417,30 +440,61 @@ const TagDetails = memo(
                 Select all tags
               </Button>
             </Grid>
+            <Grid item className={classes.editorActions}>
+              {DJANGO_CONTEXT.pk && (
+                <Button
+                  onClick={() => setEditor({})}
+                  color="inherit"
+                  variant="text"
+                  size="small"
+                  data-id="editTagsButton"
+                  className={classes.contColButton}
+                >
+                  Edit tags
+                </Button>
+              )}
+              <Button
+                onClick={event =>
+                  setExpansion(expanded ? null : { anchorEl: ref.current, trigger: event.currentTarget, targetId })
+                }
+                color="inherit"
+                variant="text"
+                size="small"
+                aria-haspopup="dialog"
+                aria-controls={expanded ? dialogId : undefined}
+                aria-expanded={expanded}
+                className={expanded ? classes.contColButtonSelected : classes.contColButton}
+              >
+                {expanded ? 'Collapse tags' : 'Expand tags'}
+              </Button>
+            </Grid>
             {DJANGO_CONTEXT.pk && (
-              <>
-                <Grid item>
-                  <Button
-                    onClick={handleEditTagsButton}
-                    color="inherit"
-                    variant="text"
-                    size="small"
-                    data-id="editTagsButton"
-                    className={classes.contColButton}
-                  >
-                    Edit tags
-                  </Button>
-                </Grid>
-                <TooltipPathProvider path="editModal">
-                  <EditTagsModal
-                    open={showEditTagsModal}
-                    setOpenDialog={setShowEditTagsModal}
-                    metaCategory={metaCategory}
-                  />
-                </TooltipPathProvider>
-              </>
+              <TooltipPathProvider path="editModal">
+                <EditTagsModal
+                  open={!!editor}
+                  setOpenDialog={() => setEditor(null)}
+                  metaCategory={metaCategory}
+                  initialCategoryId={editor?.categoryId}
+                />
+              </TooltipPathProvider>
             )}
           </Grid>
+          {expanded && (
+            <ExpandedTagsDialog
+              id={dialogId}
+              anchorEl={expansion.anchorEl}
+              placement={expandedPlacement}
+              itemLabelPlural={itemLabelPlural}
+              groups={groups}
+              selectedIds={selectedIds}
+              showAll={displayAllMolecules}
+              onShowAll={handleAllMoleculesButton}
+              onTagClick={handleTagClick}
+              onNewTag={DJANGO_CONTEXT.pk ? categoryId => setEditor({ categoryId }) : undefined}
+              onClose={closeExpansion}
+              searching={!!search}
+            />
+          )}
           <div className={classes.columnLabel}>
             <Typography className={classes.columnTitle} variant="subtitle1">
               Tag name
