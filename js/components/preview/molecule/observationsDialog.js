@@ -235,6 +235,7 @@ export const ObservationsDialog = memo(
       state => state.datasetsReducers.isLoadingInspirationListOfMolecules
     );
     const observationsDataList = useSelector(state => state.selectionReducers.observationsForLHSCmp);
+    const dialogOwner = useSelector(state => state.selectionReducers.observationsDialogSide);
     const poseIdForDialog = useSelector(state => state.selectionReducers.poseIdForObservationsDialog);
 
     const ligandList = useSelector(state => state.selectionReducers.fragmentDisplayList);
@@ -256,10 +257,10 @@ export const ObservationsDialog = memo(
     const searchSettings = useSelector(state => state.selectionReducers.searchSettings);
 
     const poses = useSelector(poseOperations?.selectPoses ?? selectNoPoses);
-    const compatiblePoses = useMemo(
-      () => poseOperations && dispatch(poseOperations.getCompatiblePoses(poses, observationsDataList[0])),
-      [dispatch, observationsDataList, poseOperations, poses]
-    );
+    const dialogPose = observationsDataList[0] && poseOperations?.findObservationPose(poses, observationsDataList[0]);
+    const compatiblePoses = useMemo(() => poseOperations?.getCompatiblePoses(poses, dialogPose), [
+      dialogPose, poseOperations, poses
+    ]);
 
     const isTagEditorOpenObs = useSelector(state => state.selectionReducers.tagEditorOpenedObs);
 
@@ -537,101 +538,61 @@ export const ObservationsDialog = memo(
       buttonState => buttonState
     );
 
-    const handleSetMainObservation = () => {
-      if (selectedPose) {
-        dispatch(poseOperations.setMainObservation(selectedPose, selectedObservation))
-          .then(pose => {
-            toastInfo(`Main observation was set to ${selectedObservation.code} with id ${pose.main_site_observation}`, {
-              autoHideDuration: 5000
-            });
-          })
-          .catch(err => {
-            console.log(err);
-            const errorMessage = createPoseErrorMessage(err);
-            if (errorMessage) {
-              toastError(errorMessage, { autoHideDuration: 600000 });
-            } else {
-              toastError(err, { autoHideDuration: 600000 });
-            }
-          });
+    const handleSetMainObservation = async () => {
+      if (!selectedPose) return;
+      try {
+        const pose = await dispatch(poseOperations.setMainObservation(selectedPose, selectedObservation));
+        const name = selectedObservation.code || selectedObservation.virtual_name;
+        toastInfo(`Main observation was set to ${name} with id ${pose.main_site_observation}`, { autoHideDuration: 5000 });
+      } catch (error) {
+        toastError(createPoseErrorMessage(error) || error?.message || 'Could not save the pose.', {
+          autoHideDuration: 600000
+        });
       }
     };
 
-    const isMovingMainObservation = pose => {
-      let result = false;
-
-      moleculesToEditIds.includes(pose.main_site_observation) && pose.site_observations.length > 1 && (result = true);
-
-      return result;
-    };
-
-    const isTryingToMoveAllObservations = pose => {
-      let result = false;
-
-      pose.site_observations.length > 1 &&
-        pose.site_observations.length === moleculesToEditIds.length &&
-        (result = true);
-
-      return result;
-    };
-
+    const groupingInProgress = useRef(false);
+    const groupSource = allSelectedMolecules.length > 0 && poseOperations?.findObservationPose(poses, allSelectedMolecules[0]);
     const handleManageGrouping = async poseId => {
-      const firstSelectedObs = observationsDataList.find(molecule => moleculesToEditIds.includes(molecule.id));
-      if (firstSelectedObs) {
-        const sourcePose = poseOperations.findObservationPose(poses, firstSelectedObs);
-        if (!isMovingMainObservation(sourcePose)) {
-          if (!isTryingToMoveAllObservations(sourcePose)) {
-            try {
-              if (poseId === 0) {
-                if (sourcePose.site_observations.length > 1) {
-                  dispatch(poseOperations.createFromSelection(sourcePose, moleculesToEditIds)).then(newPose => {
-                    toastInfo(`Observations were successfully moved to new pose ${newPose.display_name}`, {
-                      autoHideDuration: 5000
-                    });
-                  });
-                } else {
-                  toastWarning(
-                    `You are trying to create a new observation from a observation which is alone in its observation. In this case you can move it only to already existing pose.`,
-                    { autoHideDuration: 600000 }
-                  );
-                }
-              } else {
-                if (sourcePose.site_observations.length === 1) {
-                  dispatch(setOpenObservationsDialog(false));
-                  dispatch(setObservationsForLHSCmp([]));
-                  dispatch(setPoseIdForObservationsDialog(0));
+      if (!groupSource || groupingInProgress.current) return;
+      const selectedIds = allSelectedMolecules.map(obs => obs.id);
+      if (groupSource.site_observations.length > 1 && selectedIds.includes(groupSource.main_site_observation)) {
+        toastWarning('Select another main observation before moving the current one.', { autoHideDuration: 600000 });
+        return;
+      }
+      if (!poseId && groupSource.site_observations.length === 1) {
+        toastWarning('A single observation can only be moved to an existing pose.', { autoHideDuration: 600000 });
+        return;
+      }
 
-                  // dispatch(setObservationDialogAction(0, [], false));
-                }
-                const destinationPose = await dispatch(
-                  poseOperations.moveToPose(poses, sourcePose, poseId, moleculesToEditIds)
-                );
-
-                toastInfo(`Observations were successfully moved to pose ${destinationPose.display_name}`, {
-                  autoHideDuration: 5000
-                });
-              }
-            } catch (error) {
-              console.log(error);
-              const errorMessage = createPoseErrorMessage(error);
-              if (errorMessage) {
-                toastError(errorMessage, { autoHideDuration: 600000 });
-              } else {
-                toastError(error, { autoHideDuration: 600000 });
-              }
+      groupingInProgress.current = true;
+      try {
+        const updated = poseId
+          ? await dispatch(poseOperations.moveToPose(poses, groupSource, poseId, allSelectedMolecules))
+          : await dispatch(poseOperations.createFromSelection(groupSource, allSelectedMolecules));
+        // A projected design row belongs to its old parent and disappears when its observation moves.
+        if (groupSource.site_observations.length === 1 || groupSource.id !== poseIdForDialog) {
+          dispatch((dispatch, getState) => {
+            const selection = getState().selectionReducers;
+            if (
+              selection.observationsDialogSide === dialogOwner &&
+              selection.poseIdForObservationsDialog === poseIdForDialog
+            ) {
+              dispatch(setOpenObservationsDialog(false));
+              dispatch(setObservationsForLHSCmp([]));
+              dispatch(setPoseIdForObservationsDialog(0));
             }
-          } else {
-            toastWarning(
-              `You are trying to move all observations to different pose. Please select less observations and try again.`,
-              { autoHideDuration: 600000 }
-            );
-          }
-        } else {
-          toastWarning(
-            `You are trying to move main observation to different pose. Please assing new main observation first and then try again.`,
-            { autoHideDuration: 600000 }
-          );
+          });
         }
+        toastInfo(`Observations were successfully moved to ${poseId ? 'pose' : 'new pose'} ${updated.display_name}`, {
+          autoHideDuration: 5000
+        });
+      } catch (error) {
+        toastError(createPoseErrorMessage(error) || error?.message || 'Could not save the pose.', {
+          autoHideDuration: 600000
+        });
+      } finally {
+        groupingInProgress.current = false;
       }
     };
 
@@ -1170,9 +1131,9 @@ export const ObservationsDialog = memo(
                         Set main observation
                       </Button>
                     </Grid>
-                    <Grid item className={classNames({ [classes.dropdown]: allSelectedMolecules.length > 0 })}>
+                    <Grid item className={classNames({ [classes.dropdown]: Boolean(groupSource) })}>
                       <Button
-                        disabled={allSelectedMolecules.length < 1}
+                        disabled={!groupSource}
                         color="inherit"
                         variant="text"
                         size="small"
@@ -1187,54 +1148,56 @@ export const ObservationsDialog = memo(
                           new pose from selection
                         </Grid>
                         {compatiblePoses?.map(pose => (
-                          <Grid item className={classes.dropdownItem} onClick={() => handleManageGrouping(pose.id)}>
+                          <Grid item key={pose.id} className={classes.dropdownItem} onClick={() => handleManageGrouping(pose.id)}>
                             move selection to {pose.display_name}
                           </Grid>
                         ))}
                       </Grid>
                     </Grid>
-                    <Grid item className={classNames({ [classes.dropdown]: true })} style={{ marginRight: 9 }}>
-                      <Button
-                        color="inherit"
-                        variant="text"
-                        size="small"
-                        data-id="manageGrouping"
-                        endIcon={<KeyboardArrowDown />}
-                        className={classNames(classes.contColButton, classes.contColButtonBottomRow)}
-                      >
-                        Change XCA tags
-                      </Button>
-                      <Grid container direction="row" className={classes.dropdownContent}>
-                        {XCA_TAG_CATEGORIES.map(category => (
-                          <Grid
-                            key={category}
-                            item
-                            className={classNames(classes.dropdown, classes.dropdownItem)}
-                            disabled={disableXCATagChange(category)}
-                          >
-                            Change {PLURAL_TO_SINGULAR[category]}
-                            {!disableXCATagChange(category) && (
-                              <Grid
-                                container
-                                direction="row"
-                                className={classNames(classes.dropdownContent, classes.dropdownContentSide)}
-                              >
-                                {getTagsForCategory(category)?.map(tag => (
-                                  <Grid
-                                    key={tag.id}
-                                    item
-                                    className={classes.dropdownItem}
-                                    onClick={() => handleXCAtagChange(tag)}
-                                  >
-                                    {tag.upload_name}
-                                  </Grid>
-                                ))}
-                              </Grid>
-                            )}
-                          </Grid>
-                        ))}
+                    {poseOperations.updateTaggedObservation && (
+                      <Grid item className={classNames({ [classes.dropdown]: true })} style={{ marginRight: 9 }}>
+                        <Button
+                          color="inherit"
+                          variant="text"
+                          size="small"
+                          data-id="manageGrouping"
+                          endIcon={<KeyboardArrowDown />}
+                          className={classNames(classes.contColButton, classes.contColButtonBottomRow)}
+                        >
+                          Change XCA tags
+                        </Button>
+                        <Grid container direction="row" className={classes.dropdownContent}>
+                          {XCA_TAG_CATEGORIES.map(category => (
+                            <Grid
+                              key={category}
+                              item
+                              className={classNames(classes.dropdown, classes.dropdownItem)}
+                              disabled={disableXCATagChange(category)}
+                            >
+                              Change {PLURAL_TO_SINGULAR[category]}
+                              {!disableXCATagChange(category) && (
+                                <Grid
+                                  container
+                                  direction="row"
+                                  className={classNames(classes.dropdownContent, classes.dropdownContentSide)}
+                                >
+                                  {getTagsForCategory(category)?.map(tag => (
+                                    <Grid
+                                      key={tag.id}
+                                      item
+                                      className={classes.dropdownItem}
+                                      onClick={() => handleXCAtagChange(tag)}
+                                    >
+                                      {tag.upload_name}
+                                    </Grid>
+                                  ))}
+                                </Grid>
+                              )}
+                            </Grid>
+                          ))}
+                        </Grid>
                       </Grid>
-                    </Grid>
+                    )}
                   </Grid>
                 </Grid>
               )}

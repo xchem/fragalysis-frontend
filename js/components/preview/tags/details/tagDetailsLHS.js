@@ -12,6 +12,7 @@ import {
 import TagDetails from './tagDetails';
 import { TagDetailRowLHS } from './tagDetailRowLHS';
 import { TagGridRowsLHS } from './tagGridRowsLHS';
+import { lhsTagSelection } from './tagRowSelection';
 import { TAG_META_CATEGORIES } from '../utils/tagUtils';
 
 export const TagDetailsLHS = memo(({ expandHandler = null }) => {
@@ -64,6 +65,8 @@ export const TagDetailsLHS = memo(({ expandHandler = null }) => {
   return (
     <TagDetails
       preTagList={preTagList}
+      selection={lhsTagSelection}
+      expandedPlacement="right-start"
       panelLayoutItemName={layoutItemNames.TAG_DETAILS}
       expandHandler={expandHandler}
       TagDetailRowComponent={TagDetailRowLHS}

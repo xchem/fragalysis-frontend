@@ -9,7 +9,7 @@ import {
 import { getAllSelectedTags, getLHSSelectedTags, getRHSSelectedTags } from '../../molecule/redux/selectors';
 import { addSelectedTag, removeSelectedTag } from '../redux/dispatchActions';
 
-const defaultTagSelection = {
+export const defaultTagSelection = {
   selectTags: getAllSelectedTags,
   addTag: addSelectedTag,
   removeTag: removeSelectedTag
@@ -27,13 +27,17 @@ export const rhsTagSelection = {
   removeTag: removeRHSSelectedTag
 };
 
-export const useTagRowSelection = (tagId, { selectTags, addTag, removeTag } = defaultTagSelection) => {
-  const selectedTags = useSelector(selectTags);
+export const useTagClick = ({ addTag, removeTag }) => {
   const dispatch = useDispatch();
-  const handleTagClick = useCallback((selected, tag) => dispatch(selected ? removeTag(tag) : addTag(tag)), [
+  return useCallback((selected, tag) => dispatch(selected ? removeTag(tag) : addTag(tag)), [
     dispatch,
     addTag,
     removeTag
   ]);
+};
+
+export const useTagRowSelection = (tagId, selection = defaultTagSelection) => {
+  const selectedTags = useSelector(selection.selectTags);
+  const handleTagClick = useTagClick(selection);
   return { selected: selectedTags.some(tag => tag.id === tagId), handleTagClick };
 };

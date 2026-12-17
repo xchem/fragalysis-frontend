@@ -79,7 +79,7 @@ const data = observations.map((associatedObs, index) => ({
   main_site_observation: associatedObs[0].id,
   associatedObs
 }));
-const setup = () => {
+const setup = (visibleColumns = columns) => {
   const store = legacy_createStore(
     combineReducers({ selectionReducers, apiReducers, nglReducers, previewReducers }),
     applyMiddleware(thunk)
@@ -99,7 +99,10 @@ const setup = () => {
                     data={item}
                     observations={observations[index]}
                     index={index}
-                    columns={columns}
+                    columns={visibleColumns}
+                    imageHeight={49}
+                    imageWidth={150}
+                    displayImageHeight={81}
                     getColumnWidth={getColumnWidth}
                     setRef={anchors}
                   />
@@ -116,6 +119,21 @@ const setup = () => {
 };
 
 describe('pose row subscriptions', () => {
+  it('lets the observation size the row while the molecule and adjacent controls fill it', () => {
+    expect.hasAssertions();
+    setup([
+      ...columns,
+      { name: 'molecule', type: COLUMN_TYPES.MOLECULE, visible: true },
+      { name: 'observations', type: COLUMN_TYPES.OBSERVATIONS, visible: true }
+    ]);
+    const [detail, molecule, controls] = screen.getByText('first').closest('tr').cells;
+    expect(detail.firstElementChild).toHaveStyle({ minHeight: '54px' });
+    expect(detail.firstElementChild).not.toHaveStyle({ height: '100%' });
+    expect(molecule.firstElementChild).toHaveStyle({ height: '100%' });
+    expect(molecule.querySelector('svg').parentElement).toHaveStyle({ height: '100%' });
+    expect(controls.firstElementChild).toHaveStyle({ height: '100%' });
+  });
+
   it('keeps real row and detail controls idle through 930 unrelated ligand completions', () => {
     expect.hasAssertions();
     const { store, commits } = setup();

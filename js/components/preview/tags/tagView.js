@@ -18,7 +18,8 @@ const useStyles = makeStyles(theme => ({
   tagDetailsItem: {
     alignSelf: 'stretch',
     display: 'grid',
-    placeContent: 'stretch flex-start'
+    minWidth: 0,
+    gridTemplateColumns: 'minmax(0, 1fr)'
   },
   chip: {
     // maxWidth: '100%',
@@ -60,22 +61,10 @@ const useStyles = makeStyles(theme => ({
     }
   },
   tagDetailsChip: {
-    //height: '100% !important',
-    margin: '0 !important',
-    padding: '0 !important',
-    '& .MuiChip-labelSmall': {
-      //textAlign: 'left !important'
-    },
-    width: '96px'
-  },
-  tagDetailsChipList: {
-    height: '100% !important',
-    margin: '0 !important',
-    padding: '0 !important',
-    '& .MuiChip-labelSmall': {
-      //textAlign: 'left !important'
-    },
-    width: '96px'
+    width: '100%',
+    minHeight: 19,
+    justifyContent: 'center',
+    padding: '1px 3px'
   },
   chipSelected: {
     '& .MuiChip-iconSmall': {
@@ -98,7 +87,6 @@ const useStyles = makeStyles(theme => ({
 
 const TagView = memo(
   ({
-    tags,
     tag,
     selected,
     allTags,
@@ -156,23 +144,7 @@ const TagView = memo(
     const color = getFontColorByBackgroundColor(bgColor);
     tagDetailView = tagDetailView?.tagDetailView === undefined ? tagDetailView : tagDetailView.tagDetailView;
 
-    let maxLengthTagDetail = 0;
-    for (let tagNumber = 0; tagNumber < tags?.length; tagNumber++) {
-      maxLengthTagDetail =
-        tags[tagNumber].tag.length > maxLengthTagDetail ? tags[tagNumber].tag.length : maxLengthTagDetail;
-    }
-
-    const absoluteMaxTagLength = maxLengthTagDetail > 15 ? (maxLengthTagDetail > 30 ? 48 : 30) : 19;
-
-    const style = isTagEditor
-      ? {
-          backgroundColor: bgColor,
-          color: color,
-          width: tagDetailView === true ? '93px' : '200px',
-          height: tagDetailView === true ? absoluteMaxTagLength + 'px' : '19px',
-          border: `solid 0.05px ${tagData.colour === null ? 'gray' : tagData.colour}`
-        }
-      : selected
+    const style = selected
       ? {
           backgroundColor: bgColor,
           color: color,
@@ -216,49 +188,23 @@ const TagView = memo(
     const generateProps = () => {
       // If in Tag Details
       if (isTagEditor) {
-        if (selected) {
-          return {
-            size: 'small',
-            className: `${classes.chip} ${selected && !isSpecialTag ? classes.chipSelected : null} ${
-              tagDetailView === true ? classes.tagDetailsChip : classes.tagDetailsChipList
-            }`,
-            label:
-              assignTagView === false
-                ? tagDetailView === false
-                  ? getTagLabel(tagData)
-                  : getTagLabel(originalTagData)
-                : getTagLabel(originalTagData),
-            clickable: true,
-            style: style,
-            onClick: () => {
-              handleClick && handleClick(selected, tag, allTags);
-            },
-            deleteIcon: getDeleteIcon(),
-            onDelete: getDeleteAction()
-          };
-        } else {
-          return {
-            size: 'small',
-            className: `${classes.chip} ${selected && !isSpecialTag ? classes.chipSelected : null} ${
-              tagDetailView === true ? classes.tagDetailsChip : classes.tagDetailsChipList
-            }`,
-            label: getTagLabel(tagData),
-            clickable: true,
-            style: {
-              backgroundColor: 'white',
-              // color: bgColor, // do we want text to be the same color as border?
-              border: '1px solid rgba(0, 0, 0, 0.23)',
-              borderColor: bgColor,
-              height: tagDetailView === true ? absoluteMaxTagLength + 'px' : '19px',
-              width: tagDetailView === true ? '93px' : '200px'
-            },
-            onClick: () => {
-              handleClick && handleClick(selected, tag, allTags);
-            },
-            deleteIcon: getDeleteIcon(),
-            onDelete: getDeleteAction()
-          };
-        }
+        return {
+          size: 'small',
+          className: classNames(classes.chip, classes.tagDetailsChip, {
+            [classes.chipSelected]: selected && !isSpecialTag
+          }),
+          label: getTagLabel(originalTagData),
+          clickable: true,
+          'aria-pressed': selected,
+          style: {
+            backgroundColor: selected ? bgColor : 'white',
+            color: selected ? color : undefined,
+            border: '1px solid ' + bgColor
+          },
+          onClick: () => handleClick && handleClick(selected, tag, allTags),
+          deleteIcon: getDeleteIcon(),
+          onDelete: getDeleteAction()
+        };
       }
       // If in Hit List Filter
       if (selected) {
