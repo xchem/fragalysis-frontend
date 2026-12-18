@@ -11,6 +11,7 @@ import { useColumns } from './hooks/useColumns';
 import { useFilters } from './hooks';
 import { TableResizer } from './table/tableResizer';
 import { jsmeSetup } from '@loschmidt/jsme-react';
+import { getJsmeScriptUrl } from '../../../../config/bundleAssets';
 import RichTooltip from '../../../tooltip/RichTooltip';
 import { TooltipPathProvider } from '../../../tooltip/TooltipPathContext';
 import { getDetailControlsWidth, LHS_OBSERVATION_VIEW_CONFIG } from './viewConfigs';
@@ -162,7 +163,7 @@ const ObservationUnifiedViewWrapper = memo(
       const [detailHeightsByRowId, setDetailHeightsByRowId] = useState({});
 
       // setup jsme before to prevent window jumping when molecule filter opens first time
-      jsmeSetup();
+      jsmeSetup(getJsmeScriptUrl());
 
       const preferredDetailWidth = useMemo(() => {
         const maxTextWidth = (items || []).reduce((maxWidth, item) => {

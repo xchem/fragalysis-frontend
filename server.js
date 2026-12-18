@@ -28,6 +28,8 @@ app.use(function(req, res, next) {
   next();
 });
 
+app.use('/bundles/jsme', express.static(path.join(__dirname, 'bundles', 'jsme')));
+
 app.use(
   MOORHEN_ASSET_URL,
   express.static(MOORHEN_ASSET_DIR, {
