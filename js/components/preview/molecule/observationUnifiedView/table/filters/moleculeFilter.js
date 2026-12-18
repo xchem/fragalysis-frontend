@@ -4,6 +4,7 @@ import { makeStyles } from '../../../../../../ui/styles';
 import { FilterWrapper } from './filterWrapper';
 import { Search, SwitchAccessShortcut } from '@mui/icons-material';
 import { Jsme } from '@loschmidt/jsme-react';
+import { getJsmeScriptUrl } from '../../../../../../config/bundleAssets';
 import { Button } from '@mui/material';
 import { filterCompoundsByStructure } from '../../api';
 import { useDispatch, useSelector } from 'react-redux';
@@ -56,6 +57,7 @@ export const MoleculeFilter = memo(({ onFilterChange, viewConfig = {}, controlle
   }, [targetList, targetOnId]);
 
   const [localFilterValue, setFilterValue] = useState(() => savedFilter || INITIAL_FILTER_VALUE);
+  const [editorResetKey, setEditorResetKey] = useState(0);
   const [localEditorSmiles, setEditorSmiles] = useState(() => savedFilter?.smiles || '');
   const [localInputSmiles, setInputSmiles] = useState(() => savedFilter?.smiles || '');
   const filterValue = controlled ? (value || INITIAL_FILTER_VALUE) : localFilterValue;
@@ -92,7 +94,7 @@ export const MoleculeFilter = memo(({ onFilterChange, viewConfig = {}, controlle
       use_chirality: filterValue.distinct
     })
       .then(filteredCompounds => {
-        if (controlled && (request !== requestRef.current || inputsRef.current !== requestInputs)) return;
+        if (request !== requestRef.current || (controlled && inputsRef.current !== requestInputs)) return;
         console.log(filteredCompounds);
         if (filteredCompounds) {
           const updatedFilter = handleFilterChange('filteredCompounds', filteredCompounds);
@@ -138,6 +140,9 @@ export const MoleculeFilter = memo(({ onFilterChange, viewConfig = {}, controlle
     <FilterWrapper
       title="Filter (Molecule)"
       handleReset={() => {
+        requestRef.current += 1;
+        // JSME keeps its drawing on empty input, so start a fresh canvas only on Reset.
+        setEditorResetKey(key => key + 1);
         if (!controlled) setEditorSmiles('');
         if (!controlled) setInputSmiles('');
         if (!controlled) setFilterValue(INITIAL_FILTER_VALUE);
@@ -184,6 +189,8 @@ export const MoleculeFilter = memo(({ onFilterChange, viewConfig = {}, controlle
           {/* https://jsme-editor.github.io/dist/doc.html#OPTIONS */}
           {/* <Jsme height={320} width={370} /> */}
           <Jsme
+            key={editorResetKey}
+            src={getJsmeScriptUrl()}
             height={320}
             width={370}
             smiles={editorSmiles}

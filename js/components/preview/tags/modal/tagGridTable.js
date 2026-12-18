@@ -4,7 +4,7 @@ import { Add, Remove, Undo } from '@mui/icons-material';
 import { SketchPicker } from 'react-color';
 import { makeStyles } from '../../../../ui/styles';
 import RichTooltip from '../../../tooltip/RichTooltip';
-import { compareTagsByCategoryAndNameAsc, TAG_META_CATEGORIES } from '../utils/tagUtils';
+import { compareTagsByCategoryAndNameAsc } from '../utils/tagUtils';
 import { categoryColour, compoundCount, ENTRY_KEY } from './tagGridDraft';
 
 const columns = [
@@ -14,7 +14,6 @@ const columns = [
   ['upload_name', 'Upload name', 175],
   ['colour', 'Colour', 76],
   ['hidden', 'Hidden', 70],
-  ['meta_category', 'Side', 95],
   ['compounds', '# Compounds', 110],
   ['observations', '# Observations', 120]
 ];
@@ -22,7 +21,6 @@ const initialWidths = Object.fromEntries(columns.map(([key, , width]) => [key, w
 const actionWidth = 66;
 const minWidth = 56;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const sideName = side => (side === TAG_META_CATEGORIES.RHS ? 'Designs' : 'Hits');
 // Django copies the display name on creation. Once saved, use the server's value even after a rename.
 const displayedUploadName = tag => (tag.id == null ? tag.tag : tag.upload_name ?? '');
 
@@ -267,17 +265,6 @@ const TagRow = memo(function TagRow({
           onChange={event => change({ hidden: event.target.checked })}
         />
       </td>
-      <td>
-        <select
-          aria-label="Side"
-          value={tag.meta_category}
-          disabled={disabled}
-          onChange={event => change({ meta_category: event.target.value })}
-        >
-          <option value="lhs">Hits</option>
-          <option value="rhs">Designs</option>
-        </select>
-      </td>
       <td>{compoundCount(ids, compoundsByObservation)}</td>
       <td>{ids?.length || 0}</td>
       <td>
@@ -329,7 +316,6 @@ export function TagGridTable({
       let value = tag[sort.key];
       if (sort.key === 'category') value = categoriesById.get(tag.category)?.category;
       if (sort.key === 'upload_name') value = displayedUploadName(tag);
-      if (sort.key === 'meta_category') value = sideName(tag.meta_category);
       if (sort.key === 'compounds') value = compoundCount(tag.site_observations, compoundsByObservation);
       if (sort.key === 'observations') value = tag.site_observations?.length || 0;
       return { row, tag, value };

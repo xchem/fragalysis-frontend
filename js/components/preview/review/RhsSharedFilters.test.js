@@ -4,6 +4,7 @@ import { Provider, useDispatch, useSelector } from 'react-redux';
 import { applyMiddleware, combineReducers, legacy_createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { MemoryRouter } from 'react-router-dom';
+import { jsmeSetup } from '@loschmidt/jsme-react';
 import { ThemeProvider } from '../../../ui/styles';
 import { getTheme } from '../../../theme';
 import { selectionReducers } from '../../../reducers/selection/selectionReducers';
@@ -43,7 +44,11 @@ jest.mock('../../rdkit/RDKitContext', () => ({ useRDKit: () => ({ RDKitModule: n
 jest.mock('./reviewDataApi', () => ({ loadReviewScoreData: jest.fn(async () => ({ definitions: [], records: [] })) }));
 jest.mock('@loschmidt/jsme-react', () => ({
   jsmeSetup: jest.fn(),
-  Jsme: ({ smiles }) => <output aria-label="Structure editor">{smiles}</output>
+  Jsme: ({ smiles, src }) => (
+    <output aria-label="Structure editor" data-src={src}>
+      {smiles}
+    </output>
+  )
 }));
 jest.mock('../molecule/observationUnifiedView/api', () => ({
   ...jest.requireActual('../molecule/observationUnifiedView/api'),
@@ -222,6 +227,26 @@ const navigatorLabels = () =>
 const gradeButton = colour => screen.getByRole('button', { name: `Filter ${colour} main status` });
 
 describe('rhs navigator/review controlled filters', () => {
+  it.each(['http://localhost:3030/bundles/', 'https://example.org/static/bundles/'])(
+    'preloads and opens the same molecule editor from %s',
+    async base => {
+      expect.hasAssertions();
+      const previous = window.__FRAGALYSIS_BUNDLE_BASE_URL__;
+      window.__FRAGALYSIS_BUNDLE_BASE_URL__ = base;
+      try {
+        await withLayout(async () => {
+          jsmeSetup.mockClear();
+          setup();
+          const script = base + 'jsme/jsme.nocache.js';
+          expect(jsmeSetup).toHaveBeenCalledWith(script);
+          expect(screen.getByLabelText('Structure editor')).toHaveAttribute('data-src', script);
+        });
+      } finally {
+        window.__FRAGALYSIS_BUNDLE_BASE_URL__ = previous;
+      }
+    }
+  );
+
   it('shares score and molecular-weight ordering across pagination while keeping card display overrides independent', async () => {
     expect.hasAssertions();
     await withLayout(async () => {

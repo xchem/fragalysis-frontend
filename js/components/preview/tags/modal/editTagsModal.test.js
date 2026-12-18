@@ -78,7 +78,7 @@ describe('editable tag grid', () => {
     fireEvent.click(button('New tag in Series'));
     expect(entry().getByLabelText('Category')).toHaveValue('9');
     expect(entry().getByLabelText('Colour').title).toBe('#aabbcc');
-    expect(entry().getByLabelText('Side')).toHaveValue(side);
+    expect(screen.getByText(side === 'rhs' ? 'Edit tags · Designs' : 'Edit tags · Hits')).toBeInTheDocument();
     expect(button('Save')).toBeDisabled();
     await waitFor(() => expect(entry().getByLabelText('Display name')).toHaveFocus());
     fireEvent.click(button('Cancel'));
@@ -94,11 +94,12 @@ describe('editable tag grid', () => {
     mount(side);
     open();
     expect(screen.getByRole('dialog')).not.toBeNull();
-    expect(screen.getAllByRole('separator')).toHaveLength(9);
+    expect(screen.getAllByRole('separator')).toHaveLength(8);
+    expect(screen.queryByRole('button', { name: 'Sort by Side' })).toBeNull();
+    expect(screen.queryByLabelText('Side')).toBeNull();
     expect(screen.queryByRole('row', { name: 'Download' })).toBeNull();
-    expect(entry().getByLabelText('Side').value).toBe(side);
     if (side === 'rhs') {
-      expect(row('Design').getByLabelText('Side').value).toBe('rhs');
+      expect(row('Design').getByLabelText('Display name')).toHaveValue('Design');
       expect(screen.queryByRole('row', { name: 'Beta' })).toBeNull();
     } else {
       expect(row('Beta').getByLabelText('Hidden').checked).toBe(true);
@@ -108,6 +109,27 @@ describe('editable tag grid', () => {
       expect(screen.queryByRole('row', { name: 'Design' })).toBeNull();
     }
     expect(button('Save').disabled).toBe(true);
+  });
+
+  it.each(['lhs', 'rhs'])('creates both staged and bottom-row tags on the opening %s side', async side => {
+    expect.hasAssertions();
+    mount(side);
+    open();
+    typeName(entry(), 'Staged');
+    fireEvent.click(button('Add tag'));
+    typeName(entry(), 'Bottom row');
+    expect(api).not.toHaveBeenCalled();
+
+    let id = 10;
+    api.mockImplementation(async request => ({ data: { ...JSON.parse(request.data), id: id++ } }));
+    fireEvent.click(button('Save'));
+    await screen.findByText('Changes saved.');
+    expect(api.mock.calls.map(([request]) => JSON.parse(request.data))).toMatchObject([
+      { tag: 'Staged', meta_category: side },
+      { tag: 'Bottom row', meta_category: side }
+    ]);
+    expect(row('Staged').getByLabelText('Display name')).toHaveValue('Staged');
+    expect(row('Bottom row').getByLabelText('Display name')).toHaveValue('Bottom row');
   });
 
   it('previews and sorts new upload names until the server supplies the saved value', async () => {
@@ -228,7 +250,7 @@ describe('editable tag grid', () => {
     expect(api).not.toHaveBeenCalled();
   });
 
-  it('edits colour and side on a structural tag, then removes the moved row from Hits on Save', async () => {
+  it('edits colour on a legacy structural tag without changing its side', async () => {
     expect.hasAssertions();
     mount();
     open();
@@ -237,18 +259,17 @@ describe('editable tag grid', () => {
     fireEvent.click(within(picker).getByTitle('#4A90E2'));
     fireEvent.keyDown(picker, { key: 'Escape' });
     await screen.findByRole('dialog', { name: /Edit tags/ });
-    fireEvent.change(row('Site 10').getByLabelText('Side'), { target: { value: 'rhs' } });
     expect(row('Site 10').getByLabelText('Colour').title).toBe('#4a90e2');
     expect(api).not.toHaveBeenCalled();
     api.mockResolvedValueOnce({ data: {} });
     fireEvent.click(button('Save'));
     await screen.findByText('Changes saved.');
     expect(JSON.parse(api.mock.calls[0][0].data)).toMatchObject({
-      meta_category: 'rhs',
+      meta_category: null,
       colour: '#4a90e2',
       category: 1
     });
-    expect(screen.queryByRole('row', { name: 'Site 10' })).toBeNull();
+    expect(row('Site 10').getByLabelText('Colour').title).toBe('#4a90e2');
   });
 
   it('lists only remaining deletions after Undo and lets Escape return to the editor', async () => {

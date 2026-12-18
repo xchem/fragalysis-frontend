@@ -7624,6 +7624,7 @@ __metadata:
     jest-canvas-mock: "npm:2.5.8"
     jest-environment-jsdom: "npm:30.4.1"
     js-base64: "npm:^2.5.2"
+    jsme-editor: "npm:2024.4.29"
     jszip: "npm:^3.2.2"
     lint-staged: "npm:^9.5.0"
     lodash: "npm:^4.18.1"
@@ -9468,6 +9469,13 @@ __metadata:
   bin:
     jsesc: bin/jsesc
   checksum: 10c0/ef22148f9e793180b14d8a145ee6f9f60f301abf443288117b4b6c53d0ecd58354898dc506ccbb553a5f7827965cd38bc5fb726575aae93c5e8915e2de8290e1
+  languageName: node
+  linkType: hard
+
+"jsme-editor@npm:2024.4.29":
+  version: 2024.4.29
+  resolution: "jsme-editor@npm:2024.4.29"
+  checksum: 10c0/5197eadec3b7cbbbc8f17c88e696446bf47f8778f47d24b87cb7020db7b0d6f397d55c4264a3f4b525173846859e0d3ca3623203556951db45e7b3dca000ba80
   languageName: node
   linkType: hard
 
