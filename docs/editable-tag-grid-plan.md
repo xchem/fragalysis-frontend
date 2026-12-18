@@ -17,7 +17,7 @@ Implementation plan, 2026-12-10. The entry point is **Tag Details → Edit tags*
 | Category | Select from the categories returned by `getEditNewTagCategories`. Existing tags outside those choices have a locked category and cannot be deleted. The six named exclusions are ConformerSites, CanonSites, CrystalformSites, Quatassemblies, Crystalforms and Pose. Changing category applies its default colour. |
 | Colour | Use the colour picker. Display the tag colour, falling back to the category colour and then the default grey. Opening the grid alone must never write a fallback colour. |
 | Hidden | Editable, including on structural tags. Include hidden tags so they can be unhidden. Hiding a selected tag should deselect it when the change is saved and tell the user. |
-| Side | Hits or Designs, including on structural tags. Tags with a missing side belong to Hits. New tags default to the side that opened the editor. |
+| Side | The dialog title identifies the opening panel. New tags belong to that panel. The grid cannot move tags between sides. Tags with a missing side belong to Hits. |
 | Tag prefix and Upload name | Both are read-only. For new tags, preview the display name as the upload name. For saved tags, preserve the supplied values even when the display name changes. The upload-name tooltip shows the cell value. |
 | # Compounds and # Observations | Two read-only numeric columns. Count distinct `(cmpd, canon_site_conf)` pairs among matching observations for compounds. Use the length of the tag's `site_observations` for observations. Sort both numerically. |
 
@@ -157,11 +157,19 @@ Closing a dirty editor with **Cancel**, **×**, Escape or a backdrop click shows
 - **PASS** — In signed-in Chrome on the local Flavi_NS5_RdRp Hits grid, staged one tag, filled the entry row and marked a saved tag for deletion. Checked **×**, **Keep editing**, the deletion prompt on Save, Escape on both prompts and the editor, and **Cancel** followed by **Discard**. On reopening, both drafts were gone, the saved tag remained and Save was disabled. The clean editor closed immediately.
 - **NOT RUN** — The Designs side and backdrop clicks were covered by automated tests only. User acceptance is pending.
 
+### Follow-up — Use the opening panel for new tags, 2026-12-17
+
+The user requested removal of the Side column. [TagGridTable](../js/components/preview/tags/modal/tagGridTable.js) now has eight sortable, resizable data columns. The shared editor already creates each entry with the opening panel's `meta_category`, including after **+** and when launched from an expanded category. Existing tags retain their side. The API and backend are unchanged.
+
+- **PASS** — `corepack yarn test:ci js/components/preview/tags/ --silent` passed 43 tests in nine suites. The editor tests check both launchers, the absence of Side controls, both creation paths on each side and a legacy tag update. Targeted ESLint, Prettier and `git diff --check` passed.
+- **PASS** — In signed-in Chrome on the local Flavi_NS5_RdRp target, both editors showed eight data columns. Staged a Hits tag with **+** and saved a Designs tag directly from the entry row. After reload each appeared only in its own editor. Removed both temporary tags and verified the original counts of 211 Hits tags and one Designs tag.
+- **NOT RUN** — The full suite and production build were outside this grid-only change. User acceptance remains pending.
+
 ### Recommended manual checks
 
 1. In a signed-in test target, open Edit tags from Hits, change a structural tag's colour, resize a column and Cancel. Reopen and verify the original colour.
 2. Stage a new tag with **+**, type another into the bottom row and mark two ordinary tags for deletion. Undo one, Save and verify the confirmation names only the remaining deletion. Reload and verify both creations and their observation counts.
-3. Move a tag to Designs, Save and find it from the Designs launcher. Hide a selected tag, Save, and check its selection and the deselection notice.
+3. Create a tag from each panel, Save and reload. Verify each tag appears only in its own editor. Hide a selected tag, Save, and check its selection and the deselection notice.
 4. On the IPS display, sort a column in Designs, hover a row and tab through the cells to check the contrast against both row colours. Compare with OLED if available.
 5. Type a new display name, stage it with **+** and rename it. Check that Upload name follows each edit. After saving, rename the tag again and check that Upload name stays fixed.
 6. Mark two tags for deletion and click Save. Press Escape, undo one deletion and click Save again. Check that the in-app dialog names only the remaining tag.

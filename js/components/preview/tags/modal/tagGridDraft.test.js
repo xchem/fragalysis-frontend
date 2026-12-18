@@ -34,9 +34,7 @@ describe('tag grid drafts', () => {
 
   it('permits structural metadata edits but locks category and deletion', () => {
     expect.hasAssertions();
-    expect(
-      validateRow(editRow(restricted, { tag: 'Updated', hidden: false, meta_category: 'rhs' }), categories)
-    ).toStrictEqual({});
+    expect(validateRow(editRow(restricted, { tag: 'Updated', hidden: false }), categories)).toStrictEqual({});
     expect(validateRow(editRow(restricted, { category: 8 }), categories)).toHaveProperty('category');
     expect(validateRow({ ...restricted, deleted: true }, categories)).toHaveProperty('category');
     expect(validateRow({ ...regular, deleted: true }, categories)).toStrictEqual({});
